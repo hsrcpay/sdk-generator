@@ -422,6 +422,11 @@ impl<'a> Generator<'a> {
         let mut args: Vec<String> =
             method.path_params.iter().map(|p| format!("{}: string", arg_name(&p.name))).collect();
         if let Some(params) = &method.params {
+            if let Some(body_type) = &method.body_type {
+                // A body that is not an object (a union, an array) comes first; the query params follow it.
+                let writer = SchemaWriter::new(self, module);
+                args.push(format!("data: {}", writer.ts_type(body_type, imports)));
+            }
             imports.use_name(self.api, params, module, true);
             imports.use_name(self.api, &format!("{params}Schema"), module, false);
             let default = if method.params_required { "" } else { " = {}" };
@@ -524,7 +529,8 @@ impl<'a> Generator<'a> {
             let label = format!("\"{}.{name} params\"", Self::label(resource));
             let schema = writer.zod(body_type, Role::Input, imports);
             imports.zod |= schema.contains("z.");
-            out.push_str(&format!("    const body = this.input({schema}, params, {label});\n"));
+            let source = if method.params.is_some() { "data" } else { "params" };
+            out.push_str(&format!("    const body = this.input({schema}, {source}, {label});\n"));
             request.push(self.body_entry(method));
             has_body = true;
         }

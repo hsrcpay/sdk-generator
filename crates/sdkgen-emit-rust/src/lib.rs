@@ -242,6 +242,9 @@ impl<'a> Generator<'a> {
             "author": author,
             "repository": self.ctx.target.repository,
             "shared_types": shared_types,
+            // `pub mod webhooks` (signature helpers) shadows a `webhooks` resource module in `pub use resources::*`;
+            // the helper module re-exports the resource types so `hsrcpay::webhooks::Webhook` still resolves.
+            "webhooks_resource_module": api.modules.iter().any(|m| snake(&m.name) == "webhooks"),
         }))
     }
 
@@ -453,7 +456,7 @@ impl<'a> Generator<'a> {
             out.push_str(&format!("    #[deprecated(note = {})]\n", serde_json::to_string(message).expect("string")));
         }
         let mut args = vec!["&self".to_owned()];
-        let mut used: BTreeSet<String> = ["self", "params", "request"].iter().map(|s| s.to_string()).collect();
+        let mut used: BTreeSet<String> = ["self", "params", "request", "body"].iter().map(|s| s.to_string()).collect();
         let mut path_args = IndexMap::new();
         for p in &method.path_params {
             let mut arg = snake(&p.name);
@@ -465,6 +468,12 @@ impl<'a> Generator<'a> {
             path_args.insert(p.wire.clone(), arg);
         }
         if let Some(params) = &method.params {
+            if let Some(body_type) = &method.body_type {
+                // A body that is not an object (a union, an array) comes first; the query params follow it.
+                let hint = union_name(body_type).unwrap_or_else(|| format!("{}Body", pascal(&method.name)));
+                let ty = writer.rust_type(body_type, &hint, Role::Input);
+                args.push(format!("body: {ty}"));
+            }
             args.push(format!("params: {}", writer.model_path(params)));
         } else if let Some(body_type) = &method.body_type {
             let hint = union_name(body_type).unwrap_or_else(|| format!("{}Body", pascal(&method.name)));
@@ -521,6 +530,9 @@ impl<'a> Generator<'a> {
                 }
             } else if !method.query_fields.is_empty() {
                 chain.push(".query(&params)".into());
+            }
+            if method.body_type.is_some() {
+                chain.push(".json(&body)".into());
             }
         } else if method.body_type.is_some() {
             chain.push(".json(&params)".into());

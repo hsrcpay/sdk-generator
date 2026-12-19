@@ -4,11 +4,8 @@ import { z } from "zod";
 /** Non-empty resource id. */
 export const IdSchema = z.string().min(1);
 
-export const MAX_METADATA_KEYS = 100;
-
-export const MetadataSchema = z
-  .record(z.string(), z.unknown())
-  .refine((value) => Object.keys(value).length <= MAX_METADATA_KEYS, `must not exceed ${MAX_METADATA_KEYS} key-value pairs`);
+/** Free-form key-value data. Limits, where the API has them, come from the spec. */
+export const MetadataSchema = z.record(z.string(), z.unknown());
 export type Metadata = z.infer<typeof MetadataSchema>;
 
 /** ISO-8601 timestamp as serialized by the API. */

@@ -31,15 +31,40 @@ impl Unions {
     }
 }
 
-/// A rustdoc block.
+/// A rustdoc block. `<` outside code is escaped, so spec text like `crypto:<asset>` is not read as an HTML tag
+/// (which `cargo doc -D warnings` refuses).
 pub(crate) fn doc(text: &str, indent: &str) -> String {
     let mut out = String::new();
+    let mut fenced = false;
     for line in text.trim().lines() {
         if line.trim().is_empty() {
             out.push_str(&format!("{indent}///\n"));
-        } else {
-            out.push_str(&format!("{indent}/// {}\n", line.trim_end()));
+            continue;
         }
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+            out.push_str(&format!("{indent}/// {}\n", line.trim_end()));
+            continue;
+        }
+        let line = if fenced { line.trim_end().to_owned() } else { escape_html(line.trim_end()) };
+        out.push_str(&format!("{indent}/// {line}\n"));
+    }
+    out
+}
+
+/// Escapes `<` outside inline code spans.
+fn escape_html(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut in_code = false;
+    let mut previous = '\0';
+    for c in line.chars() {
+        match c {
+            '`' => in_code = !in_code,
+            '<' if !in_code && previous != '\\' => out.push('\\'),
+            _ => {}
+        }
+        out.push(c);
+        previous = c;
     }
     out
 }
@@ -239,11 +264,18 @@ impl<'g> TypeWriter<'g> {
                     }
                     _ => {
                         out.push_str(&format!("#[serde(untagged)]\n#[non_exhaustive]\npub enum {name} {{\n"));
+                        // Two variants of one Rust type: the second could never match, so it is left out.
+                        let mut seen = BTreeSet::new();
                         for (variant, rust, _) in &def.variants {
-                            out.push_str(&format!(
-                                "    /// A `{}` value.\n    {variant}({rust}),\n",
-                                rust.rsplit("::").next().unwrap_or(rust)
-                            ));
+                            if !seen.insert(rust.clone()) {
+                                continue;
+                            }
+                            out.push_str(&format!("    /// A `{variant}` value.\n    {variant}({rust}),\n"));
+                        }
+                        if def.output && !seen.contains("serde_json::Value") {
+                            out.push_str(
+                                "    /// A shape this version of the SDK does not know yet.\n    Unknown(serde_json::Value),\n",
+                            );
                         }
                     }
                 }
@@ -310,9 +342,12 @@ impl<'g> TypeWriter<'g> {
 
     fn output_model(&self, model: &Model) -> String {
         let mut out = doc(model.doc.as_deref().unwrap_or(&format!("`{}`.", model.name)), "");
-        out.push_str("#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]\n#[non_exhaustive]\n");
+        let fields = self.fields(model);
+        let redacted = has_sensitive(&fields);
+        let debug = if redacted { "" } else { "Debug, " };
+        out.push_str(&format!("#[derive({debug}Clone, PartialEq, Serialize, Deserialize)]\n#[non_exhaustive]\n"));
         out.push_str(&format!("pub struct {} {{\n", model.name));
-        for (field, ident, rust) in self.fields(model) {
+        for (field, ident, rust) in fields.iter().map(|(f, i, r)| (*f, i.clone(), r.clone())) {
             if let Some(text) = &field.doc {
                 out.push_str(&doc(text, "    "));
             }
@@ -333,6 +368,9 @@ impl<'g> TypeWriter<'g> {
             out.push_str(&format!("    pub {ident}: {ty},\n"));
         }
         out.push_str("}\n");
+        if redacted {
+            out.push_str(&debug_impl(&model.name, &fields));
+        }
         out
     }
 
@@ -343,10 +381,12 @@ impl<'g> TypeWriter<'g> {
             && model.fields.iter().any(|f| f.location == Some(Location::Query));
         let has_required = fields.iter().any(|(f, _, _)| f.required);
         let mut out = doc(model.doc.as_deref().unwrap_or(&format!("`{}`.", model.name)), "");
+        let redacted = has_sensitive(&fields);
+        let debug = if redacted { "" } else { "Debug, " };
         let derives = if has_required {
-            "Debug, Clone, PartialEq, Serialize"
+            format!("{debug}Clone, PartialEq, Serialize")
         } else {
-            "Debug, Clone, Default, PartialEq, Serialize"
+            format!("{debug}Clone, Default, PartialEq, Serialize")
         };
         out.push_str(&format!("#[derive({derives})]\n#[non_exhaustive]\npub struct {} {{\n", model.name));
         let mut new_args = Vec::new();
@@ -402,6 +442,10 @@ impl<'g> TypeWriter<'g> {
             out.push_str(&format!("    pub {ident}: {ty},\n"));
         }
         out.push_str("}\n\n");
+        if redacted {
+            out.push_str(&debug_impl(&model.name, &fields));
+            out.push('\n');
+        }
         out.push_str(&format!("impl {} {{\n", model.name));
         let summary = if has_required {
             "Starts from the required fields, with every optional field unset."
@@ -436,6 +480,43 @@ impl<'g> TypeWriter<'g> {
         out.push_str("}\n");
         out
     }
+}
+
+/// Wire names whose values never show in `{:?}`: card data, secrets and credentials.
+const SENSITIVE_FIELDS: &[&str] = &[
+    "pan",
+    "cvv",
+    "cvc",
+    "card_number",
+    "secret",
+    "password",
+    "api_key",
+    "credentials",
+    "private_key",
+    "client_secret",
+    "access_token",
+    "refresh_token",
+];
+
+fn has_sensitive(fields: &[(&Field, String, String)]) -> bool {
+    fields.iter().any(|(f, _, _)| SENSITIVE_FIELDS.contains(&f.name.to_ascii_lowercase().as_str()))
+}
+
+/// A `Debug` impl that prints `"[redacted]"` for sensitive fields.
+fn debug_impl(name: &str, fields: &[(&Field, String, String)]) -> String {
+    let mut out = format!(
+        "impl std::fmt::Debug for {name} {{\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n        f.debug_struct(\"{name}\")\n"
+    );
+    for (field, ident, _) in fields {
+        let label = ident.trim_start_matches("r#");
+        if SENSITIVE_FIELDS.contains(&field.name.to_ascii_lowercase().as_str()) {
+            out.push_str(&format!("            .field(\"{label}\", &\"[redacted]\")\n"));
+        } else {
+            out.push_str(&format!("            .field(\"{label}\", &self.{ident})\n"));
+        }
+    }
+    out.push_str("            .finish()\n    }\n}\n");
+    out
 }
 
 fn setter_name(ident: &str) -> String {
@@ -476,4 +557,17 @@ fn discriminated_variants(api: &Api) -> HashSet<(String, String)> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn doc_escapes_html_outside_code() {
+        let text = doc("Use `crypto:<asset>` or crypto:<asset>@<network>.\n```\na <b>\n```", "");
+        assert!(text.contains("`crypto:<asset>`"));
+        assert!(text.contains(r"crypto:\<asset>@\<network>"));
+        assert!(text.contains("/// a <b>"));
+    }
 }
