@@ -1,0 +1,377 @@
+# sdkgen configuration of the HSRCPay SDKs.
+#
+#   HSRCPAY_OPENAPI=../hsrcpay/apps/homepage/openapi/v1.json sdkgen -c examples/hsrcpay/sdkgen.yaml generate
+#
+# Any key can be overridden: SDKGEN__TARGETS__TYPESCRIPT__OUT=../node-sdk, or --set targets.rust.out=../rust-sdk.
+version: 1
+spec: ${HSRCPAY_OPENAPI:-https://api.hsrcpay.com/v1/openapi/json}
+
+project:
+  name: HSRCPay
+  prefix: Hsrcpay
+  slug: hsrcpay
+  description: >-
+    Official SDK for HSRCPay: payments, customers, catalog, checkout, subscriptions, invoices, entitlements, webhooks
+    and account settings with typed responses and built-in retries
+  base_url: https://api.hsrcpay.com
+  homepage: https://hsrcpay.com
+  license: SEE LICENSE IN LICENSE
+  author: { name: Phine Up LLC, email: info@phineup.com, url: https://phineup.com }
+  keywords: [hsrcpay, payments, payment-orchestration, sdk]
+
+transform:
+  # Operator, assistant and hosted-page endpoints are not part of the merchant SDK.
+  exclude_tags: [Admin, AI, Gateway, System, Dashboard, Account Transfers]
+  exclude_operations: [listAccounts, createAccount]
+  exclude_paths: [/pml/, /v1/public/, /v1/one-time-links/, /v1/notifications/, /v1/api-key, /v1/account-memberships]
+
+# Contract of the next API version (see sdk-design/better-sdk-proposal.md).
+api_version: { header: Hsrcpay-Version, value: "2026-12-19" }
+idempotency: { auto: true, key_prefix: hsrc_, methods: [POST] }
+webhooks:
+  enabled: true
+  headers: [Hsrcpay-Signature, X-Hsrcpay-Signature]
+  schemes: [timestamped, hex]
+  tolerance_seconds: 300
+extensions: { prefix: x-hsrcpay- }
+errors:
+  classes:
+    "400": BadRequestError
+    "401": AuthenticationError
+    "403": PermissionDeniedError
+    "404": NotFoundError
+    "409": ConflictError
+    "422": UnprocessableEntityError
+    "429": RateLimitError
+    5xx: InternalServerError
+
+auth:
+  header: Authorization
+  scheme: Bearer
+  test_marker: _test_
+  keys:
+    secret: { prefixes: [sk_], example: "sk_live_... or sk_test_..." }
+    publishable: { prefixes: [pk_], example: "pk_live_... or pk_test_...", browser_safe: true }
+
+clients:
+  - name: Client
+    key: secret
+    key_option: api_key
+    key_doc: Secret API key (`sk_live_...` or `sk_test_...`). Test keys use the sandbox. Server-side only.
+    server_only: true
+    doc: "Server-side client for a secret key: the full account API. For browsers use `HsrcpayPublicClient`."
+    groups:
+      Payments: [payments, charges, refunds, disputes, transactions, routing-plans, routing-policy, payment-methods, payment-providers, payment-provider-configs]
+      Customers and catalog: [customers, products, prices, checkout-sessions, payment-links]
+      Billing: [subscriptions, invoices, billing-settings, features, entitlements, meters, meter-events]
+      Account: [account, webhooks, reports, search]
+  - name: PublicClient
+    key: publishable
+    key_option: publishable_key
+    key_doc: Publishable API key (`pk_live_...` or `pk_test_...`). Safe to ship to browsers and mobile apps.
+    doc: >-
+      Client for a publishable key. The API limits a publishable key to the hosted checkout flow, so this client
+      exposes exactly that: read a session by its token, set the customer-entered amount, prepare the payment, then
+      read or confirm it.
+    resources: [checkout-sessions@public, payments@public]
+
+naming:
+  singular: { policies: policy }
+
+models:
+  shared: [Currency]
+  field_types:
+    "*_at": Instant
+    metadata: Metadata
+  rename:
+    "enum:USD|TRY|EUR|GBP": Currency
+    "enum:BILLING|SHIPPING|BOTH": AddressType
+
+resources:
+  payments:
+    methods:
+      create: createPayment
+      retrieve: getPayment
+      list: listPayments
+      confirm: confirmPayment
+      capture: capturePayment
+      cancel: cancelPayment
+      refund: refundPayment
+      accept: acceptPaymentReview
+      methods: { operation: listPaymentAvailableMethods, returns: AvailablePaymentMethods }
+      timeline: { operation: getPaymentTimeline, returns: PaymentTimeline }
+    variants:
+      public:
+        methods:
+          retrieve: getPayment
+          confirm: confirmPayment
+          methods: listPaymentAvailableMethods
+          timeline: getPaymentTimeline
+  charges:
+    methods: { retrieve: getCharge, list: listCharges }
+  refunds:
+    methods: { retrieve: getRefund, list: listRefunds }
+  disputes:
+    methods:
+      list: listDisputes
+      retrieve: getDispute
+      update: updateDispute
+      accept: acceptDispute
+      create_test: { operation: createTestDispute, params: CreateTestDisputeParams }
+      close_test: { operation: closeTestDispute, params: CloseTestDisputeParams }
+  transactions:
+    methods: { retrieve: getTransactionByPaymentId }
+  routing-plans:
+    methods: { list: listRoutingPlans, retrieve: getRoutingPlan }
+  routing-policy:
+    singular: RoutingPolicy
+    methods:
+      retrieve: getActiveRoutingPolicy
+      save: { operation: saveRoutingPolicy, retry: false }
+      disable: disableRoutingPolicy
+      simulate: { operation: simulateRoutingPolicy, returns: RoutingSimulation }
+    resources:
+      versions:
+        class_name: RoutingPolicyVersions
+        singular: RoutingPolicyVersion
+        methods: { list: listRoutingPolicyVersions, retrieve: getRoutingPolicyVersion }
+  payment-methods:
+    methods:
+      list: listPaymentMethods
+      retrieve: getPaymentMethod
+      create: createPaymentMethod
+      delete: deletePaymentMethod
+      attach: attachPaymentMethod
+      detach: { operation: detachPaymentMethod, empty_body: true }
+  payment-providers:
+    methods: { list: listPaymentProviders, retrieve: getPaymentProvider }
+  payment-provider-configs:
+    methods:
+      list: listPaymentProviderConfigs
+      create: createPaymentProviderConfig
+      retrieve: getPaymentProviderConfig
+      update: updatePaymentProviderConfig
+      delete: deletePaymentProviderConfig
+      routing: { operation: getPaymentProviderConfigRouting, returns: PaymentProviderConfigRouting }
+    resources:
+      fee-rules:
+        class_name: PaymentProviderConfigFeeRules
+        singular: PaymentProviderConfigFeeRule
+        methods:
+          list: listPaymentProviderConfigFeeRules
+          create: createPaymentProviderConfigFeeRule
+          update: updatePaymentProviderConfigFeeRule
+          delete: deletePaymentProviderConfigFeeRule
+          options: { operation: getPaymentProviderConfigFeeRuleOptions, returns: PaymentProviderConfigFeeRuleOptions }
+  customers:
+    methods:
+      create: createCustomer
+      retrieve: getCustomer
+      list: listCustomers
+      update: updateCustomer
+      delete: deleteCustomer
+    resources:
+      addresses:
+        methods:
+          create: createCustomerAddress
+          update: updateCustomerAddress
+          mark_primary: { operation: markCustomerAddressPrimary, empty_body: true }
+          delete: deleteCustomerAddress
+      credits:
+        module: customer-credits
+        class_name: CustomerCredits
+        singular: CustomerCredit
+        methods:
+          balance: { operation: getCustomerCreditBalance, returns: CustomerCreditBalance, params: CustomerCreditBalanceParams }
+          transactions: { operation: listCustomerCreditTransactions, returns: CustomerCreditTransaction, params: ListCustomerCreditTransactionsParams }
+          issue: { operation: issueCustomerCredit, returns: CustomerCreditTransaction, params: IssueCustomerCreditParams }
+          apply: { operation: applyCustomerCredit, returns: CustomerCreditTransaction, params: ApplyCustomerCreditParams }
+          adjust: { operation: adjustCustomerCredit, returns: CustomerCreditTransaction, params: AdjustCustomerCreditParams }
+      entitlements:
+        module: entitlements
+        class_name: CustomerEntitlements
+        singular: ResolvedEntitlement
+        methods:
+          active: { operation: listActiveEntitlements, params: CustomerEntitlementScopeParams }
+        resources:
+          grants:
+            class_name: EntitlementGrants
+            singular: EntitlementGrant
+            methods:
+              list: listEntitlementGrants
+              create: createEntitlementGrant
+              revoke: { operation: revokeEntitlementGrant, params: RevokeEntitlementGrantParams }
+          credit-ledger:
+            class_name: CreditLedger
+            singular: CreditLedgerEntry
+            methods:
+              list: { operation: listCreditLedger, params: ListCreditLedgerParams }
+              adjust: { operation: adjustCreditLedger, returns: CreditAdjustment, params: AdjustCreditLedgerParams }
+  products:
+    methods:
+      create: createProduct
+      retrieve: getProduct
+      usage: { operation: getProductUsage, returns: ProductUsage }
+      list: listProducts
+      update: updateProduct
+      update_status: { operation: updateProductStatus, params: UpdateProductStatusParams }
+      delete: deleteProduct
+    resources:
+      prices:
+        module: prices
+        class_name: ProductPrices
+        singular: Price
+        methods:
+          list: { operation: listProductPrices, params: ListProductPricesParams }
+          create: { operation: createPrice, params: CreatePriceParams }
+          retrieve: getProductPrice
+          update: { operation: updatePrice, params: UpdatePriceParams }
+          update_status: { operation: updatePriceStatus, params: UpdatePriceStatusParams }
+          delete: deletePrice
+      features:
+        module: product-features
+        class_name: ProductFeatures
+        singular: ProductFeature
+        methods:
+          list: listProductFeatures
+          set: { operation: upsertProductFeature, params: SetProductFeatureParams }
+          remove: removeProductFeature
+  prices:
+    methods: { list: listPrices, retrieve: getPrice }
+  checkout-sessions:
+    methods:
+      create: createCheckoutSession
+      retrieve: getCheckoutSession
+      list: listCheckoutSessions
+      update: updateCheckoutSession
+      expire: expireCheckoutSession
+      search: { operation: searchCheckoutSessions, params: SearchCheckoutSessionsParams }
+    variants:
+      public:
+        methods:
+          retrieve_by_token: getCheckoutSessionByToken
+          update_amount: { operation: patchCheckoutSessionCustomerAmount, params: UpdateCheckoutAmountParams }
+          prepare: { operation: prepareCheckoutSession, params: PrepareCheckoutParams, returns: PreparedCheckout }
+  payment-links:
+    methods:
+      create: createPaymentLink
+      retrieve: getPaymentLink
+      list: listPaymentLinks
+      update: updatePaymentLink
+      archive: archivePaymentLink
+      open: { operation: openPaymentLink, returns: PaymentLinkOpenResult }
+      stats: { operation: getPaymentLinkStats, returns: PaymentLinkStats }
+  subscriptions:
+    methods:
+      create: createSubscription
+      list: listSubscriptions
+      retrieve: getSubscription
+      update: updateSubscription
+      cancel: cancelSubscription
+      resume: resumeSubscription
+    resources:
+      changes:
+        singular: SubscriptionChange
+        methods:
+          list: listSubscriptionChanges
+          schedule: { operation: createSubscriptionChange, params: ScheduleSubscriptionChangeParams }
+          preview: { operation: previewSubscriptionChange, returns: SubscriptionChangePreview, params: PreviewSubscriptionChangeParams }
+          cancel: cancelSubscriptionChange
+  invoices:
+    methods:
+      create: createInvoice
+      list: listInvoices
+      retrieve: getInvoice
+      update: updateInvoice
+      delete: deleteInvoice
+      finalize: finalizeInvoice
+      mark_paid: markInvoicePaid
+      mark_uncollectible: markInvoiceUncollectible
+      void: voidInvoice
+    resources:
+      lines:
+        singular: InvoiceLineItem
+        methods:
+          add: { operation: addInvoiceLineItem, params: AddInvoiceLineItemParams }
+          update: { operation: updateInvoiceLineItem, params: UpdateInvoiceLineItemParams }
+          remove: deleteInvoiceLineItem
+  billing-settings:
+    singular: BillingSettings
+    methods: { retrieve: getBillingSettings, update: updateBillingSettings }
+  features:
+    methods:
+      create: createFeature
+      list: listFeatures
+      retrieve: getFeature
+      update: updateFeature
+      archive: archiveFeature
+  entitlements:
+    methods:
+      check: { operation: checkEntitlement, returns: EntitlementCheckResult, params: EntitlementCheckParams }
+  meters:
+    methods:
+      create: createMeter
+      list: listMeters
+      retrieve: getMeter
+      update: updateMeter
+      deactivate: deactivateMeter
+      reactivate: reactivateMeter
+      event_summaries: { operation: listMeterEventSummaries, returns: MeterEventSummary, params: MeterEventSummariesParams }
+  meter-events:
+    module: meters
+    class_name: MeterEvents
+    methods:
+      ingest: { operation: ingestMeterEvents, returns: MeterEventIngestItem, params: IngestMeterEventsParams }
+  account:
+    singular: Account
+    methods:
+      retrieve: getAccount
+      update: updateAccount
+      delete: deleteAccount
+    resources:
+      settings:
+        class_name: AccountSettings
+        singular: AccountSettings
+        methods:
+          retrieve: listAccountSettings
+          update: { operation: updateAccountSettings, params: UpdateAccountSettingsParams }
+          audit: { operation: listAccountSettingsAudit, returns: SettingsAuditEntry, params: ListSettingsAuditParams }
+      activity:
+        class_name: AccountActivity
+        singular: AccountActivityEvent
+        methods:
+          list: { operation: listAccountActivity, returns: AccountActivityPage, params: ListAccountActivityParams }
+          retrieve: getAccountActivityEvent
+  webhooks:
+    singular: Webhook
+    methods:
+      list: listWebhooks
+      create: createWebhook
+      retrieve: getWebhook
+      update: updateWebhook
+      delete: deleteWebhook
+      secret: { operation: getWebhookSecret, returns: WebhookSecret }
+    resources:
+      deliveries:
+        class_name: WebhookDeliveries
+        singular: WebhookDelivery
+        methods: { list: listWebhookDeliveries, retrieve: getWebhookDelivery }
+  reports:
+    methods:
+      payments_summary: { operation: getPaymentsSummary, returns: PaymentsSummary, params: PaymentsSummaryParams }
+      export: { operation: exportReport, returns: ReportExport, params: ExportReportParams }
+  search:
+    methods:
+      query: { operation: searchAccountResources, returns: SearchResults }
+
+targets:
+  typescript:
+    out: ${HSRCPAY_TS_OUT:-./out/typescript}
+    package: "@hsrcpay/sdk"
+    repository: https://github.com/hsrcpay/node-sdk
+    keep: [test, docs, CHANGELOG.md, LICENSE, .github, release-please-config.json, .release-please-manifest.json]
+  rust:
+    out: ${HSRCPAY_RUST_OUT:-./out/rust}
+    package: hsrcpay
+    repository: https://github.com/hsrcpay/rust-sdk
+    keep: [tests, docs, CHANGELOG.md, LICENSE, .github]
