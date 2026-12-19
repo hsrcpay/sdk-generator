@@ -802,7 +802,10 @@ impl<'a> Builder<'a> {
         if let Some(r) = Spec::ref_name(schema) {
             candidates.insert(0, pascal(r));
         }
-        let (ty, nullable) = match self.field_type_override(name) {
+        // A field type rule (`*_at: Instant`) names one value: an array named like it (`warn_at: [...]`) keeps its shape.
+        let array = resolved.get("type").and_then(Value::as_str) == Some("array") || resolved.get("items").is_some();
+        let rule = if array { None } else { self.field_type_override(name) };
+        let (ty, nullable) = match rule {
             Some(ty) => (ty, is_nullable(&resolved)),
             None => self.convert(schema, &candidates, role, origin, false),
         };

@@ -13,6 +13,12 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
 use crate::error::Error;
+{% if webhooks_resource_module %}
+
+/// The webhook endpoint resource types (`Webhook`, `CreateWebhookParams`, ...), re-exported here because this module
+/// takes the `webhooks` name at the crate root.
+pub use crate::resources::webhooks::*;
+{% endif %}
 
 /// Headers that carry the signature of a delivery, in the order they are read.
 pub const SIGNATURE_HEADERS: &[&str] = &[{% for h in webhooks.headers %}{{ h | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}];
