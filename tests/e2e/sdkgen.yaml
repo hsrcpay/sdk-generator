@@ -1,0 +1,22 @@
+# End-to-end fixture: every runtime feature on, against a mock server.
+spec: ./openapi.json
+project: { name: Acme, prefix: Acme, slug: acme }
+api_version: { header: Acme-Version, value: "2026-12-19" }
+idempotency: { auto: true, key_prefix: acme_ }
+webhooks: { enabled: true, headers: [Acme-Signature], schemes: [timestamped, hex] }
+extensions: { prefix: x-acme- }
+errors:
+  codes: [card_declined, resource_missing]
+auth:
+  test_marker: _test_
+  keys:
+    secret: { prefixes: [sk_] }
+    publishable: { prefixes: [pk_], browser_safe: true }
+clients:
+  - { name: Client, key: secret, server_only: true }
+models:
+  shared: [Currency]
+  rename: { "enum:USD|EUR|TRY": Currency }
+targets:
+  typescript: { out: ./typescript/out, options: { scaffold: true } }
+  rust: { out: ./rust/out, package: acme }

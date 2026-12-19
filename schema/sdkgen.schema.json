@@ -1,0 +1,1187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Config",
+  "description": "Root of `sdkgen.yaml`.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "description": "Schema version of this file. Only `1` exists.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "default": 1
+    },
+    "spec": {
+      "description": "OpenAPI 3.x document: a file path (relative to this file) or an `http(s)://` URL.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "project": {
+      "description": "Who publishes the SDKs and how they are named.",
+      "$ref": "#/$defs/Project",
+      "default": {
+        "name": "Api",
+        "prefix": "",
+        "slug": "",
+        "description": "",
+        "base_url": null,
+        "api_key_env": null,
+        "homepage": null,
+        "docs_url": null,
+        "license": "MIT",
+        "author": {
+          "name": "",
+          "email": null,
+          "url": null
+        },
+        "keywords": []
+      }
+    },
+    "transform": {
+      "description": "What part of the OpenAPI document becomes SDK surface, and how its quirks are read.",
+      "$ref": "#/$defs/Transform",
+      "default": {
+        "include_tags": [],
+        "exclude_tags": [],
+        "include_paths": [],
+        "exclude_paths": [],
+        "exclude_operations": [],
+        "include_unmapped": false,
+        "trim_trailing_slash": true,
+        "path_prefix": null,
+        "defaults_are_optional": true,
+        "envelope": {
+          "data_field": "data",
+          "page": {
+            "items": "data",
+            "markers": [
+              "total",
+              "page",
+              "limit",
+              "pages"
+            ],
+            "params": [
+              "page",
+              "limit"
+            ]
+          }
+        }
+      }
+    },
+    "naming": {
+      "description": "Rules that derive names when the configuration does not give one.",
+      "$ref": "#/$defs/Naming",
+      "default": {
+        "list": "list",
+        "create": "create",
+        "retrieve": "retrieve",
+        "update": "update",
+        "delete": "delete",
+        "params_model": "{Verb}{Resource}Params",
+        "qualify_id_params": true,
+        "singular": {}
+      }
+    },
+    "auth": {
+      "description": "How requests authenticate.",
+      "$ref": "#/$defs/Auth",
+      "default": {
+        "header": "Authorization",
+        "scheme": "Bearer",
+        "keys": {},
+        "test_marker": null,
+        "prefix_window": 32
+      }
+    },
+    "http": {
+      "description": "HTTP behavior shared by every generated SDK.",
+      "$ref": "#/$defs/HttpDefaults",
+      "default": {
+        "timeout_ms": 30000,
+        "max_retries": 2,
+        "retry_delay_ms": 500,
+        "max_backoff_ms": 8000,
+        "retry_statuses": [
+          429,
+          502,
+          503,
+          504
+        ],
+        "idempotency_header": "Idempotency-Key",
+        "request_id_header": "x-request-id"
+      }
+    },
+    "api_version": {
+      "description": "API version the SDK pins and sends on every request.",
+      "$ref": "#/$defs/ApiVersion",
+      "default": {
+        "header": null,
+        "value": null
+      }
+    },
+    "idempotency": {
+      "description": "Idempotency keys.",
+      "$ref": "#/$defs/Idempotency",
+      "default": {
+        "auto": false,
+        "key_prefix": "idem_",
+        "methods": [
+          "POST"
+        ]
+      }
+    },
+    "errors": {
+      "description": "Error envelope and typed error classes.",
+      "$ref": "#/$defs/Errors",
+      "default": {
+        "classes": {
+          "400": "BadRequestError",
+          "401": "AuthenticationError",
+          "403": "PermissionDeniedError",
+          "404": "NotFoundError",
+          "409": "ConflictError",
+          "422": "UnprocessableEntityError",
+          "429": "RateLimitError",
+          "5xx": "InternalServerError"
+        },
+        "codes": []
+      }
+    },
+    "webhooks": {
+      "description": "Webhook signature verification helpers.",
+      "$ref": "#/$defs/Webhooks",
+      "default": {
+        "enabled": false,
+        "headers": [
+          "Webhook-Signature"
+        ],
+        "schemes": [
+          "timestamped"
+        ],
+        "tolerance_seconds": 300
+      }
+    },
+    "extensions": {
+      "description": "Vendor extensions read from the document (`x-<prefix>-idempotent`, ...).",
+      "$ref": "#/$defs/Extensions",
+      "default": {
+        "prefix": "x-sdkgen-"
+      }
+    },
+    "clients": {
+      "description": "Client entry points (`Client`, `PublicClient`, ...). Empty: one client with every resource.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ClientDef"
+      },
+      "default": []
+    },
+    "resources": {
+      "description": "Resource tree. Empty: derived from the paths of the document.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/ResourceDef"
+      },
+      "default": {}
+    },
+    "models": {
+      "description": "Model and enum naming and overrides.",
+      "$ref": "#/$defs/ModelsConfig",
+      "default": {
+        "rename": {},
+        "shared": [],
+        "no_dedupe": false,
+        "docs": {},
+        "field_types": {}
+      }
+    },
+    "targets": {
+      "description": "Output languages, keyed by target name. The key is also the emitter id unless `emitter` is set.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/TargetConfig"
+      },
+      "default": {}
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Project": {
+      "description": "Publisher and product identity, used in package manifests, class names, docs and the `User-Agent`.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Product name as people write it (`HSRCPay`).",
+          "type": "string",
+          "default": "Api"
+        },
+        "prefix": {
+          "description": "Identifier prefix of generated types (`Hsrcpay` gives `HsrcpayClient`, `HsrcpayApiError`).",
+          "type": "string",
+          "default": ""
+        },
+        "slug": {
+          "description": "Lowercase slug used in package names, user agents and env vars (`hsrcpay`).",
+          "type": "string",
+          "default": ""
+        },
+        "description": {
+          "description": "One-line description for package manifests.",
+          "type": "string",
+          "default": ""
+        },
+        "base_url": {
+          "description": "Default base URL of the API. Falls back to the first `servers` entry of the document.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "api_key_env": {
+          "description": "Environment variable the examples read the API key from. Default: `<SLUG>_API_KEY`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "homepage": {
+          "description": "Product home page.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "docs_url": {
+          "description": "Docs site.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "license": {
+          "description": "License name or `SEE LICENSE IN LICENSE`.",
+          "type": "string",
+          "default": "MIT"
+        },
+        "author": {
+          "description": "Package author.",
+          "$ref": "#/$defs/Author",
+          "default": {
+            "name": "",
+            "email": null,
+            "url": null
+          }
+        },
+        "keywords": {
+          "description": "Keywords for package registries.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "Author": {
+      "description": "Package author.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Person or company.",
+          "type": "string",
+          "default": ""
+        },
+        "email": {
+          "description": "Contact email.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "url": {
+          "description": "Web site.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "Transform": {
+      "description": "Which operations become SDK surface, and how the document is read.",
+      "type": "object",
+      "properties": {
+        "include_tags": {
+          "description": "Keep only operations with one of these tags. Empty keeps every tag.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "exclude_tags": {
+          "description": "Drop operations with one of these tags.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "include_paths": {
+          "description": "Keep only paths starting with one of these prefixes. Empty keeps every path.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "exclude_paths": {
+          "description": "Drop paths starting with one of these prefixes.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "exclude_operations": {
+          "description": "Drop these operations (operationId or `METHOD /path`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "include_unmapped": {
+          "description": "With configured `resources`, also add the operations they do not mention, grouped automatically.",
+          "type": "boolean",
+          "default": false
+        },
+        "trim_trailing_slash": {
+          "description": "Read `/v1/customers/` as `/v1/customers`.",
+          "type": "boolean",
+          "default": true
+        },
+        "path_prefix": {
+          "description": "Path prefix that is not a resource name (`/v1`). Detected from the first segment when it looks like a version.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "defaults_are_optional": {
+          "description": "A field with a `default` is optional in a request even when `required` lists it. Fixes documents generated\nfrom output types (zod, pydantic) that list every defaulted field as required.",
+          "type": "boolean",
+          "default": true
+        },
+        "envelope": {
+          "description": "Success responses wrap the payload in an envelope.",
+          "$ref": "#/$defs/Envelope",
+          "default": {
+            "data_field": "data",
+            "page": {
+              "items": "data",
+              "markers": [
+                "total",
+                "page",
+                "limit",
+                "pages"
+              ],
+              "params": [
+                "page",
+                "limit"
+              ]
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Envelope": {
+      "description": "Response envelope. `{ \"data\": ... }` by default; set `data_field: null` for bare responses.",
+      "type": "object",
+      "properties": {
+        "data_field": {
+          "description": "Field that holds the payload of a single-object response. `null`: the body itself is the payload.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "data"
+        },
+        "page": {
+          "description": "Shape of a paginated list.",
+          "$ref": "#/$defs/PageEnvelope",
+          "default": {
+            "items": "data",
+            "markers": [
+              "total",
+              "page",
+              "limit",
+              "pages"
+            ],
+            "params": [
+              "page",
+              "limit"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "PageEnvelope": {
+      "description": "How a paginated list looks.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "description": "Array field holding the items.",
+          "type": "string",
+          "default": "data"
+        },
+        "markers": {
+          "description": "Fields that mark a response as a page when present next to `items` (all of them).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "total",
+            "page",
+            "limit",
+            "pages"
+          ]
+        },
+        "params": {
+          "description": "Query parameters that select the page. Generated params types reuse the SDK's shared page params for them.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "page",
+            "limit"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Naming": {
+      "description": "Naming rules for derived names.",
+      "type": "object",
+      "properties": {
+        "list": {
+          "description": "Method name of `GET /things`.",
+          "type": "string",
+          "default": "list"
+        },
+        "create": {
+          "description": "Method name of `POST /things`.",
+          "type": "string",
+          "default": "create"
+        },
+        "retrieve": {
+          "description": "Method name of `GET /things/{id}`.",
+          "type": "string",
+          "default": "retrieve"
+        },
+        "update": {
+          "description": "Method name of `PATCH /things/{id}` and `PUT /things/{id}`.",
+          "type": "string",
+          "default": "update"
+        },
+        "delete": {
+          "description": "Method name of `DELETE /things/{id}`.",
+          "type": "string",
+          "default": "delete"
+        },
+        "params_model": {
+          "description": "Params model name. Placeholders: `{Verb}`, `{Resource}` (singular), `{Resources}` (plural, used for `list`).",
+          "type": "string",
+          "default": "{Verb}{Resource}Params"
+        },
+        "qualify_id_params": {
+          "description": "Item path parameters named exactly `id` are renamed to `{resource}_id` (`customer_id`).",
+          "type": "boolean",
+          "default": true
+        },
+        "singular": {
+          "description": "Irregular singulars (`statuses: status`). Applied before the built-in English rules.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        }
+      },
+      "additionalProperties": false
+    },
+    "Auth": {
+      "description": "Authentication.",
+      "type": "object",
+      "properties": {
+        "header": {
+          "description": "Header that carries the credential.",
+          "type": "string",
+          "default": "Authorization"
+        },
+        "scheme": {
+          "description": "Scheme written before the credential (`Bearer`). Empty: the credential alone.",
+          "type": "string",
+          "default": "Bearer"
+        },
+        "keys": {
+          "description": "Kinds of keys, keyed by kind name (`secret`, `publishable`). Clients pick one.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/KeyKindDef"
+          },
+          "default": {}
+        },
+        "test_marker": {
+          "description": "A key containing this marker is a sandbox key (`_test_`).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "prefix_window": {
+          "description": "How many leading characters of a key are searched for a prefix.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "default": 32
+        }
+      },
+      "additionalProperties": false
+    },
+    "KeyKindDef": {
+      "description": "One kind of API key.",
+      "type": "object",
+      "properties": {
+        "prefixes": {
+          "description": "Text that identifies the kind within the first `prefix_window` characters (`sk_`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "example": {
+          "description": "Example shown in error messages (`sk_live_... or sk_test_...`).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "browser_safe": {
+          "description": "Safe to ship to browsers.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "HttpDefaults": {
+      "description": "HTTP behavior of the generated SDKs.",
+      "type": "object",
+      "properties": {
+        "timeout_ms": {
+          "description": "Request timeout in milliseconds.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 30000
+        },
+        "max_retries": {
+          "description": "Retries for calls that are safe to repeat.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 2
+        },
+        "retry_delay_ms": {
+          "description": "Base delay of the exponential backoff, in milliseconds.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 500
+        },
+        "max_backoff_ms": {
+          "description": "Upper bound of one backoff wait, in milliseconds.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 8000
+        },
+        "retry_statuses": {
+          "description": "Statuses that are retried.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint16",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "default": [
+            429,
+            502,
+            503,
+            504
+          ]
+        },
+        "idempotency_header": {
+          "description": "Header that carries an idempotency key.",
+          "type": "string",
+          "default": "Idempotency-Key"
+        },
+        "request_id_header": {
+          "description": "Response header that carries the request id.",
+          "type": "string",
+          "default": "x-request-id"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ApiVersion": {
+      "description": "The API version a generated SDK pins (`Hsrcpay-Version: 2026-12-19`).",
+      "type": "object",
+      "properties": {
+        "header": {
+          "description": "Request header. Empty: no version header is sent.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "value": {
+          "description": "Version value. Users can override it per client (`apiVersion` option).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "Idempotency": {
+      "description": "Idempotency keys.",
+      "type": "object",
+      "properties": {
+        "auto": {
+          "description": "The SDK creates a key for every call with an idempotent method below when the caller gives none, and reuses\nit on retries, so those calls are retried too.",
+          "type": "boolean",
+          "default": false
+        },
+        "key_prefix": {
+          "description": "Prefix of generated keys.",
+          "type": "string",
+          "default": "idem_"
+        },
+        "methods": {
+          "description": "HTTP methods that get automatic keys (and are retried with them). Operations can opt in with the\n`idempotent` extension or `idempotent: true` in the method config.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "POST"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Errors": {
+      "description": "Errors.",
+      "type": "object",
+      "properties": {
+        "classes": {
+          "description": "Error subclasses by HTTP status (`404`) or class (`4xx`, `5xx`), without the project prefix.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {
+            "400": "BadRequestError",
+            "401": "AuthenticationError",
+            "403": "PermissionDeniedError",
+            "404": "NotFoundError",
+            "409": "ConflictError",
+            "422": "UnprocessableEntityError",
+            "429": "RateLimitError",
+            "5xx": "InternalServerError"
+          }
+        },
+        "codes": {
+          "description": "Known machine-readable error codes, emitted as constants.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "Webhooks": {
+      "description": "Webhook signature helpers.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Generate `constructEvent` / `verifySignature`.",
+          "type": "boolean",
+          "default": false
+        },
+        "headers": {
+          "description": "Headers that carry the signature, tried in order.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "Webhook-Signature"
+          ]
+        },
+        "schemes": {
+          "description": "Accepted signature formats, tried in order: `timestamped` (`t=<unix>,v1=<hex>`, HMAC of `t.body`) and\n`hex` (`sha256=<hex>`, HMAC of the body).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "timestamped"
+          ]
+        },
+        "tolerance_seconds": {
+          "description": "Largest age of a timestamped signature, in seconds.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 300
+        }
+      },
+      "additionalProperties": false
+    },
+    "Extensions": {
+      "description": "Vendor extensions.",
+      "type": "object",
+      "properties": {
+        "prefix": {
+          "description": "Prefix of the vendor extensions (`x-hsrcpay-`). `x-sdkgen-` is always read too.",
+          "type": "string",
+          "default": "x-sdkgen-"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ClientDef": {
+      "description": "A client entry point.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Base name; languages add the project prefix where that is their style (`Client` → `HsrcpayClient`).",
+          "type": "string",
+          "default": ""
+        },
+        "doc": {
+          "description": "Doc comment.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "key": {
+          "description": "Key kind from `auth.keys` this client accepts. Empty: any non-empty key.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "key_option": {
+          "description": "Name of the key option (`apiKey`, `publishableKey`).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "key_doc": {
+          "description": "Doc of the key option.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "resources": {
+          "description": "Top-level resources this client exposes, in order. Empty: every resource. A `client_variant` of a resource\ncan be named as `resource@variant` (`payments@public`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "groups": {
+          "description": "Groups the resource list with comments in languages that support it (`Payments: [payments, charges]`).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "default": {}
+        },
+        "server_only": {
+          "description": "Refuses to run in a browser unless the user opts in.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "ResourceDef": {
+      "description": "One resource (a group of methods), possibly with nested resources.",
+      "type": "object",
+      "properties": {
+        "doc": {
+          "description": "Doc comment of the resource accessor.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "module_doc": {
+          "description": "Doc of the generated module, as a paragraph.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "singular": {
+          "description": "Singular model name of the resource (`Customer`). Derived from the key when unset.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "class_name": {
+          "description": "Class / struct name override (without prefix).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "module": {
+          "description": "Module that holds this resource's types, when it is not the top-level resource (`customer-credits`).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "methods": {
+          "description": "Methods, keyed by method name.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/MethodDef"
+          },
+          "default": {}
+        },
+        "resources": {
+          "description": "Nested resources, keyed by accessor name.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ResourceDef"
+          },
+          "default": {}
+        },
+        "variants": {
+          "description": "Alternative views of this resource for other clients (`public: { methods: ... }`).",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ResourceDef"
+          },
+          "default": {}
+        }
+      },
+      "additionalProperties": false
+    },
+    "MethodDef": {
+      "description": "One method. A bare string is shorthand for `{ operation: <string> }`.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/MethodDefFull"
+        }
+      ]
+    },
+    "MethodDefFull": {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "default": ""
+        },
+        "doc": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "params": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "returns": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "path_params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "response": {
+          "$ref": "#/$defs/ResponseMode",
+          "default": "auto"
+        },
+        "empty_body": {
+          "type": "boolean",
+          "default": false
+        },
+        "idempotent": {
+          "type": "boolean",
+          "default": false
+        },
+        "retry": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "body_wrapper": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "omit_fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "deprecated": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "ResponseMode": {
+      "description": "How a method's success response is returned.",
+      "oneOf": [
+        {
+          "description": "Page when the response looks like a page, data otherwise.",
+          "type": "string",
+          "const": "auto"
+        },
+        {
+          "description": "The envelope payload.",
+          "type": "string",
+          "const": "data"
+        },
+        {
+          "description": "A paginated list.",
+          "type": "string",
+          "const": "page"
+        },
+        {
+          "description": "The envelope payload, an array.",
+          "type": "string",
+          "const": "list"
+        },
+        {
+          "description": "Nothing.",
+          "type": "string",
+          "const": "void"
+        },
+        {
+          "description": "The whole body, unparsed.",
+          "type": "string",
+          "const": "raw"
+        }
+      ]
+    },
+    "ModelsConfig": {
+      "description": "Model naming and overrides.",
+      "type": "object",
+      "properties": {
+        "rename": {
+          "description": "Renames derived model and enum names (`CustomerAddressType: AddressType`). Also accepts a location:\n`createCustomer.request.addresses[]`, `getCustomer.response.addresses[]`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "shared": {
+          "description": "Names whose types live in the shared module (`Currency`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "no_dedupe": {
+          "description": "Never merge structurally equal schemas into one model.",
+          "type": "boolean",
+          "default": false
+        },
+        "docs": {
+          "description": "Doc comments for models, enums and fields (`Customer`, `Customer.external_reference`).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "field_types": {
+          "description": "Field types of known shapes: a field name pattern mapped to a shared type (`metadata: Metadata`).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        }
+      },
+      "additionalProperties": false
+    },
+    "TargetConfig": {
+      "description": "One output target.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Generate this target.",
+          "type": "boolean",
+          "default": true
+        },
+        "emitter": {
+          "description": "Emitter id (`typescript`, `rust`) or `plugin`. Default: the target key.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "command": {
+          "description": "For `emitter: plugin`: the command that receives the IR as JSON on stdin and prints files as JSON.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "default": null
+        },
+        "out": {
+          "description": "Output directory (relative to this file).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "templates": {
+          "description": "Directory whose files replace the emitter's built-in templates by path.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "package": {
+          "description": "Package name (`@hsrcpay/sdk`, `hsrcpay`).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "version": {
+          "description": "Package version written into the manifest. Default: keep the version already in the output, else `0.1.0`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "repository": {
+          "description": "Repository URL of the generated SDK.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "keep": {
+          "description": "Files and directories the generator must never write or delete (relative to `out`, glob-free prefixes).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "clean": {
+          "description": "Remove generated files that are no longer produced. Only files carrying the generated header are removed.",
+          "type": "boolean",
+          "default": true
+        },
+        "options": {
+          "description": "Emitter-specific options. See the emitter's docs.",
+          "default": {}
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

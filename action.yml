@@ -1,0 +1,98 @@
+name: sdkgen
+description: Generate or check SDKs from an OpenAPI document with sdkgen.
+author: Phine Up LLC
+branding:
+  icon: code
+  color: blue
+
+inputs:
+  command:
+    description: "`generate` writes the SDKs, `check` fails when they are out of date, `validate` only checks the config and spec."
+    required: false
+    default: generate
+  targets:
+    description: "Targets to run, separated by spaces, commas or new lines. Default: every enabled target."
+    required: false
+    default: ""
+  config:
+    description: "Path of sdkgen.yaml. Default: sdkgen.yaml in the working directory."
+    required: false
+    default: ""
+  spec:
+    description: OpenAPI document (path or URL). Overrides `spec:` in the config.
+    required: false
+    default: ""
+  out:
+    description: Output directory. Only with exactly one target.
+    required: false
+    default: ""
+  package-version:
+    description: Version written into package.json or Cargo.toml.
+    required: false
+    default: ""
+  set:
+    description: Config overrides, one `key.path=value` per line.
+    required: false
+    default: ""
+  diff:
+    description: Print unified diffs of the changes (with `check`).
+    required: false
+    default: "false"
+  strict:
+    description: Fail when the SDK model has warnings.
+    required: false
+    default: "false"
+  working-directory:
+    description: Directory to run in.
+    required: false
+    default: "."
+  version:
+    description: >-
+      sdkgen version: `latest`, a major (`v1`), a minor (`v1.2`) or an exact tag (`v1.2.3`).
+      Default: the version of this action, else the latest release.
+    required: false
+    default: ""
+  repository:
+    description: Repository that publishes the sdkgen releases.
+    required: false
+    default: hsrcpay/sdk-generator
+  token:
+    description: Token for the GitHub API. Needed only while that repository is private.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  changed:
+    description: "`true` when files were (or, with `check`, would be) created, updated or deleted."
+    value: ${{ steps.run.outputs.changed }}
+  report:
+    description: Path of the JSON report of every target.
+    value: ${{ steps.run.outputs.report }}
+  version:
+    description: sdkgen version that ran.
+    value: ${{ steps.install.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/action/install.sh"'
+      env:
+        SDKGEN_VERSION: ${{ inputs.version || github.action_ref }}
+        SDKGEN_REPO: ${{ inputs.repository }}
+        GH_TOKEN: ${{ inputs.token }}
+    - id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: '"$GITHUB_ACTION_PATH/action/run.sh"'
+      env:
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_TARGETS: ${{ inputs.targets }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_SPEC: ${{ inputs.spec }}
+        INPUT_OUT: ${{ inputs.out }}
+        INPUT_PACKAGE_VERSION: ${{ inputs.package-version }}
+        INPUT_SET: ${{ inputs.set }}
+        INPUT_DIFF: ${{ inputs.diff }}
+        INPUT_STRICT: ${{ inputs.strict }}

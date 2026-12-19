@@ -1,0 +1,19 @@
+[package]
+name = "sdkgen-emit-rust"
+description = "sdkgen emitter for rust SDKs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+indexmap.workspace = true
+sdkgen-core.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,29 @@
+[package]
+name = "sdkgen-cli"
+description = "sdkgen: generates SDKs in your own format from an OpenAPI document."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sdkgen"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+clap_complete.workspace = true
+schemars.workspace = true
+sdkgen-core.workspace = true
+sdkgen-emit-rust.workspace = true
+sdkgen-emit-typescript.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+
+[lints]
+workspace = true

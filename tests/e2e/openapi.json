@@ -1,0 +1,95 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Acme Pay", "version": "2026-12-19" },
+  "servers": [{ "url": "https://api.acme.test" }],
+  "paths": {
+    "/v1/charges/": {
+      "get": {
+        "operationId": "listCharges",
+        "parameters": [
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } },
+          { "name": "status", "in": "query", "schema": { "type": "array", "items": { "$ref": "#/components/schemas/ChargeStatus" } } },
+          { "name": "include_deleted", "in": "query", "schema": { "type": "boolean" } }
+        ],
+        "responses": { "200": { "content": { "application/json": { "schema": {
+          "type": "object", "required": ["data", "total", "page", "limit", "pages"],
+          "properties": {
+            "data": { "type": "array", "items": { "$ref": "#/components/schemas/Charge" } },
+            "total": { "type": "integer" }, "page": { "type": "integer" }, "limit": { "type": "integer" }, "pages": { "type": "integer" }
+          } } } } } }
+      },
+      "post": {
+        "operationId": "createCharge",
+        "parameters": [{ "name": "account_id", "in": "query", "schema": { "type": "string" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "required": ["amount", "currency"], "additionalProperties": false,
+          "properties": {
+            "amount": { "type": "integer", "minimum": 1 },
+            "currency": { "type": "string", "enum": ["USD", "EUR", "TRY"] },
+            "description": { "type": ["string", "null"], "maxLength": 200 },
+            "metadata": { "type": "object", "additionalProperties": { "type": "string" }, "default": {} },
+            "capture": { "type": "boolean", "default": true }
+          } } } } },
+        "responses": { "201": { "content": { "application/json": { "schema": {
+          "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Charge" } } } } } } }
+      }
+    },
+    "/v1/charges/{id}": {
+      "get": {
+        "operationId": "getCharge",
+        "responses": { "200": { "content": { "application/json": { "schema": {
+          "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Charge" } } } } } } }
+      },
+      "delete": { "operationId": "deleteCharge", "responses": { "204": { "description": "Deleted" } } }
+    },
+    "/v1/charges/{id}/capture": {
+      "post": {
+        "operationId": "captureCharge",
+        "x-acme-retry": false,
+        "responses": { "200": { "content": { "application/json": { "schema": {
+          "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Charge" } } } } } } }
+      }
+    },
+    "/v1/charges/{id}/refunds/{refund_id}": {
+      "get": {
+        "operationId": "getChargeRefund",
+        "responses": { "200": { "content": { "application/json": { "schema": {
+          "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Refund" } } } } } } }
+      }
+    },
+    "/v1/payment-methods": {
+      "post": {
+        "operationId": "createPaymentMethod",
+        "requestBody": { "content": { "application/json": { "schema": { "oneOf": [
+          { "type": "object", "required": ["type", "number"], "properties": { "type": { "type": "string", "enum": ["card"] }, "number": { "type": "string" } } },
+          { "type": "object", "required": ["type", "iban"], "properties": { "type": { "type": "string", "enum": ["bank_account"] }, "iban": { "type": "string" } } }
+        ] } } } },
+        "responses": { "200": { "content": { "application/json": { "schema": {
+          "type": "object", "properties": { "data": { "type": "object", "required": ["id", "type"], "properties": {
+            "id": { "type": "string" }, "type": { "type": "string" } } } } } } } } }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ChargeStatus": { "type": "string", "enum": ["pending", "succeeded", "failed"] },
+      "Charge": {
+        "type": "object", "required": ["id", "amount", "currency", "status", "created_at"],
+        "properties": {
+          "id": { "type": "string" },
+          "amount": { "type": "integer" },
+          "currency": { "type": "string", "enum": ["USD", "EUR", "TRY"] },
+          "status": { "$ref": "#/components/schemas/ChargeStatus" },
+          "description": { "type": ["string", "null"] },
+          "refunds": { "type": "array", "items": { "$ref": "#/components/schemas/Refund" } },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Refund": {
+        "type": "object", "required": ["id", "amount"],
+        "properties": { "id": { "type": "string" }, "amount": { "type": "integer" } }
+      }
+    }
+  }
+}
