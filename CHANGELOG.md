@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.1](https://github.com/hsrcpay/sdk-generator/compare/v0.1.0...v0.1.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* emitter correctness for the HSRCPay SDKs ([#6](https://github.com/hsrcpay/sdk-generator/issues/6)) ([2593e25](https://github.com/hsrcpay/sdk-generator/commit/2593e25e7b351f17bd70f21e07b5df503bbb1e31))
+* read untyped query parameters as strings and skip the API version header param ([#4](https://github.com/hsrcpay/sdk-generator/issues/4)) ([77fb207](https://github.com/hsrcpay/sdk-generator/commit/77fb20782a208f532eb329e8d932d62d858b8b33))
+
 ## 0.1.0 (2026-12-19)
 
 
