@@ -37,8 +37,13 @@ export type RequestOptions = {
 
 export type MutationOptions = RequestOptions & {
   /**
-   * Sent as `{{ http.idempotency_header }}`.{% if idempotency.auto %} The SDK creates one for every {{ idempotency.methods | join("/") }} call when you give none,
-   * and reuses it on retries, so a retried call is applied once.{% else %} Only calls the API marks idempotent are retried with it.{% endif %}
+   * Sent as `{{ http.idempotency_header }}`.
+{% if idempotency.auto %}
+   * The SDK creates one for every {{ idempotency.methods | join("/") }} call when you give none,
+   * and reuses it on retries, so a retried call is applied once.
+{% else %}
+   * Only calls the API marks idempotent are retried with it.
+{% endif %}
    */
   idempotencyKey?: string;
 };

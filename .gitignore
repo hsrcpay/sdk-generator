@@ -1,7 +1,8 @@
-/target
+target/
 node_modules
 /tests/e2e/typescript/out
 /tests/e2e/rust/out
 /examples/*/out
 *.tgz
 .DS_Store
+tests/e2e/rust/Cargo.lock

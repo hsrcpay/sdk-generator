@@ -550,7 +550,9 @@ impl<'a> Builder<'a> {
             let body = self.spec.resolve(&body).clone();
             let properties = body.get("properties").and_then(Value::as_object).cloned().unwrap_or_default();
             let is_union = body.get("anyOf").or_else(|| body.get("oneOf")).is_some();
-            if properties.is_empty() && (is_union || body.get("type").and_then(Value::as_str).is_some_and(|t| t != "object")) {
+            if properties.is_empty()
+                && (is_union || body.get("type").and_then(Value::as_str).is_some_and(|t| t != "object"))
+            {
                 let names = vec![params_name.clone()];
                 let (ty, _) = self.convert(&body, &names, Role::Input, &format!("{origin}.request"), false);
                 body_type = Some(ty);
@@ -1066,10 +1068,9 @@ impl<'a> Builder<'a> {
         let hash = format!("{role:?}:{}", canonical(schema));
         if !self.config.models.no_dedupe
             && let Some(existing) = self.model_by_hash.get(&hash)
+            && (!forced || names.first() == Some(existing))
         {
-            if !forced || names.first() == Some(existing) {
-                return TypeRef::Model { name: existing.clone() };
-            }
+            return TypeRef::Model { name: existing.clone() };
         }
         let renames = &self.config.models.rename;
         let mut name = renames.get(origin).cloned();

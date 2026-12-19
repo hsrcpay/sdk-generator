@@ -362,9 +362,9 @@ fn apply_constraints(mut expr: String, ty: &TypeRef, field: &Field) -> String {
         }
         TypeRef::Integer | TypeRef::Number => {
             match (c.minimum, c.exclusive_minimum) {
-                (Some(min), true) if min == 0.0 => expr.push_str(".positive()"),
+                (Some(0.0), true) => expr.push_str(".positive()"),
                 (Some(min), true) => expr.push_str(&format!(".gt({})", number(min))),
-                (Some(min), false) if min == 0.0 => expr.push_str(".nonnegative()"),
+                (Some(0.0), false) => expr.push_str(".nonnegative()"),
                 (Some(min), false) if min > -MAX_SAFE => expr.push_str(&format!(".min({})", number(min))),
                 _ => {}
             }
