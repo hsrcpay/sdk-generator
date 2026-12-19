@@ -38,6 +38,16 @@ impl {{ c.name }} {
     pub fn builder({{ c.option }}: impl AsRef<str>) -> ClientBuilder<{{ c.name }}> {
         ClientBuilder::new({{ c.option }}.as_ref())
     }
+{% if c.server_only %}
+
+    /// Creates a client with the key in the `{{ project.api_key_env }}` environment variable.
+    pub fn from_env() -> Result<Self, Error> {
+        match std::env::var({{ project.api_key_env | tojson }}) {
+            Ok(key) if !key.trim().is_empty() => Self::new(key),
+            _ => Err(Error::validation("set the {{ project.api_key_env }} environment variable or pass a key")),
+        }
+    }
+{% endif %}
 {% if auth.test_marker %}
 
     /// Whether this client works in the sandbox (its key contains `{{ auth.test_marker }}`).

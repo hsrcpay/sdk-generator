@@ -46,7 +46,9 @@ impl LoadedConfig {
     /// Resolves a path from the configuration against its root.
     pub fn resolve(&self, path: &str) -> PathBuf {
         let path = Path::new(path);
-        if path.is_absolute() { path.to_path_buf() } else { self.root.join(path) }
+        let joined = if path.is_absolute() { path.to_path_buf() } else { self.root.join(path) };
+        // Drop `.` segments so reports show `sdk/out`, not `sdk/./out`.
+        joined.components().filter(|c| !matches!(c, std::path::Component::CurDir)).collect()
     }
 }
 

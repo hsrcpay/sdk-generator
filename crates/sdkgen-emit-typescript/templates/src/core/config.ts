@@ -60,13 +60,25 @@ function keyMismatch(clientName: string, expected: KeyKind, actual: KeyKind | un
 {% endif %}
 
 /** Validates the key kind and the options, then builds the HTTP client. Throws `TypeError` on misuse. */
+/** The environment variable the server-side client reads when no key is given. */
+export const API_KEY_ENV = {{ project.api_key_env | tojson }};
+
+/** Reads an environment variable where the runtime has one (Node, Bun, Deno); `undefined` in browsers. */
+export const readEnv = (name: string): string | undefined => {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+  return env?.[name]?.trim() || undefined;
+};
+
 export function createHttpClient(
-  apiKey: string,
+  apiKey: string | undefined,
   expected: KeyKind | undefined,
   options: BaseClientOptions,
   clientName: string,
+  keyOption = "apiKey",
 ): HttpClient {
-  if (typeof apiKey !== "string" || apiKey.trim() === "") throw new TypeError("apiKey is required");
+  if (typeof apiKey !== "string" || apiKey.trim() === "") {
+    throw new TypeError(`${clientName}: ${keyOption} is required` + (keyOption === "apiKey" ? ` (or set ${API_KEY_ENV})` : ""));
+  }
   const key = apiKey.trim();
 {% if keys %}
   if (expected !== undefined) {

@@ -6,3 +6,4 @@ node_modules
 *.tgz
 .DS_Store
 tests/e2e/rust/Cargo.lock
+/dist

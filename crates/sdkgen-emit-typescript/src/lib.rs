@@ -569,7 +569,7 @@ impl<'a> Generator<'a> {
         let mut out = format!("{}\n", self.header);
         let key_kind = client.key.as_ref().map(|k| shouty(k));
         let config_imports = if client.server_only {
-            "assertServerEnvironment, createHttpClient, type BaseClientOptions"
+            "API_KEY_ENV, assertServerEnvironment, createHttpClient, readEnv, type BaseClientOptions"
         } else {
             "createHttpClient, type BaseClientOptions"
         };
@@ -592,8 +592,15 @@ impl<'a> Generator<'a> {
         }
         out.push('\n');
         out.push_str(&format!("export type {class}Options = BaseClientOptions & {{\n"));
-        out.push_str(&doc_comment(client.key_doc.as_deref().unwrap_or("API key."), "  "));
-        out.push_str(&format!("  {}: string;\n", camel(&client.key_option)));
+        let key_doc = client.key_doc.as_deref().unwrap_or("API key.");
+        if client.server_only {
+            let env = &self.api.project.api_key_env;
+            out.push_str(&doc_comment(&format!("{key_doc} Default: the `{env}` environment variable."), "  "));
+            out.push_str(&format!("  {}?: string;\n", camel(&client.key_option)));
+        } else {
+            out.push_str(&doc_comment(key_doc, "  "));
+            out.push_str(&format!("  {}: string;\n", camel(&client.key_option)));
+        }
         if client.server_only {
             out.push_str(
                 "  /** The client holds a secret key and refuses to start in a browser unless you opt in. */\n",
@@ -618,15 +625,21 @@ impl<'a> Generator<'a> {
             }
             out.push_str(&format!("  readonly {}: {};\n", camel(&entry.accessor), self.class(resource)));
         }
-        out.push_str(&format!("\n  constructor(options: {class}Options) {{\n"));
-        if client.server_only {
-            out.push_str(&format!("    assertServerEnvironment(options.dangerouslyAllowBrowser, \"{class}\");\n"));
-        }
+        let option = camel(&client.key_option);
         let kind = key_kind.map(|k| format!("KeyKind.{k}")).unwrap_or_else(|| "undefined".into());
-        out.push_str(&format!(
-            "    const http = createHttpClient(options.{}, {kind}, options, \"{class}\");\n",
-            camel(&client.key_option)
-        ));
+        if client.server_only {
+            out.push_str(&format!("\n  constructor(options: {class}Options = {{}}) {{\n"));
+            out.push_str(&format!("    assertServerEnvironment(options.dangerouslyAllowBrowser, \"{class}\");\n"));
+            out.push_str(&format!("    const key = options.{option} ?? readEnv(API_KEY_ENV);\n"));
+            out.push_str(&format!(
+                "    const http = createHttpClient(key, {kind}, options, \"{class}\", \"{option}\");\n"
+            ));
+        } else {
+            out.push_str(&format!("\n  constructor(options: {class}Options) {{\n"));
+            out.push_str(&format!(
+                "    const http = createHttpClient(options.{option}, {kind}, options, \"{class}\", \"{option}\");\n"
+            ));
+        }
         for (entry, resource) in &members {
             out.push_str(&format!("    this.{} = new {}(http);\n", camel(&entry.accessor), self.class(resource)));
         }

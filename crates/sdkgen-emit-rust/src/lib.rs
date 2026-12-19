@@ -197,6 +197,7 @@ impl<'a> Generator<'a> {
                     "doc": doc(c.doc.as_deref().unwrap_or(&fallback), "").trim_end(),
                     "option": snake(&c.key_option),
                     "key_variant": c.key.as_ref().map(|k| pascal(k)),
+                    "server_only": c.server_only,
                 })
             })
             .collect();

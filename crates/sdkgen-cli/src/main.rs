@@ -377,7 +377,11 @@ fn generate(global: &Global, args: GenerateArgs, force_check: bool) -> Result<Ex
             json.push(serde_json::json!({ "target": name, "out": result.out_dir, "report": result.report }));
         } else if !global.quiet {
             let r = &result.report;
-            let verb = if check { "would change" } else { "wrote" };
+            let verb = match (check, r.has_changes()) {
+                (true, true) => "out of date",
+                (true, false) => "up to date",
+                (false, _) => "written",
+            };
             println!(
                 "{name} → {}: {} created, {} updated, {} deleted, {} unchanged, {} kept ({verb})",
                 result.out_dir.display(),

@@ -226,6 +226,15 @@ async fn serializes_a_discriminated_union_body() {
     assert_eq!(server.seen()[0].body, Some(json!({ "type": "card", "number": "4242" })));
 }
 
+#[test]
+fn reads_the_key_from_the_environment() {
+    // SAFETY: no other test reads or writes this variable.
+    unsafe { std::env::remove_var("ACME_API_KEY") };
+    assert_eq!(Client::from_env().unwrap_err().kind(), ErrorKind::Validation);
+    unsafe { std::env::set_var("ACME_API_KEY", "sk_test_env") };
+    assert!(Client::from_env().is_ok());
+}
+
 #[tokio::test]
 async fn rejects_a_key_of_the_wrong_kind_before_any_request() {
     let error = Client::new("pk_test_123").unwrap_err();

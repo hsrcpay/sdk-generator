@@ -1,0 +1,43 @@
+# Checks every pull request and every push to main. Runs on Linux only to keep Actions minutes low.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            tests/e2e/rust
+      - uses: oven-sh/setup-bun@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Unit tests
+        run: cargo test --workspace --locked
+      - name: End-to-end tests (generated TypeScript and Rust SDKs)
+        run: tests/e2e/run.sh
+      - name: Generated code is up to date with the fixture
+        run: target/debug/sdkgen -C tests/e2e check

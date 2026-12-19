@@ -231,8 +231,6 @@ pub struct Naming {
     pub qualify_id_params: bool,
     /// Irregular singulars (`statuses: status`). Applied before the built-in English rules.
     pub singular: IndexMap<String, String>,
-    /// Words kept as one token when splitting identifiers (`OAuth`, `iDEAL`).
-    pub acronyms: Vec<String>,
 }
 
 impl Default for Naming {
@@ -246,7 +244,6 @@ impl Default for Naming {
             params_model: "{Verb}{Resource}Params".into(),
             qualify_id_params: true,
             singular: IndexMap::new(),
-            acronyms: Vec::new(),
         }
     }
 }

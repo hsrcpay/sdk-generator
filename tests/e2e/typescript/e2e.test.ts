@@ -48,6 +48,18 @@ beforeEach(() => {
 
 const client = () => new AcmeClient({ apiKey: "sk_test_123", baseUrl: server.url.origin, retryDelayMs: 1 });
 
+describe("client", () => {
+  test("reads the key from the environment when none is given", () => {
+    const saved = process.env.ACME_API_KEY;
+    delete process.env.ACME_API_KEY;
+    expect(() => new AcmeClient()).toThrow("ACME_API_KEY");
+    process.env.ACME_API_KEY = "sk_test_env";
+    expect(() => new AcmeClient()).not.toThrow();
+    if (saved === undefined) delete process.env.ACME_API_KEY;
+    else process.env.ACME_API_KEY = saved;
+  });
+});
+
 describe("requests", () => {
   test("sends auth, version and user agent headers and encodes path params", async () => {
     replies.push(ok(charge("ch 1")));

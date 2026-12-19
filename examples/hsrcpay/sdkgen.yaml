@@ -22,7 +22,18 @@ project:
 transform:
   # Operator, assistant and hosted-page endpoints are not part of the merchant SDK.
   exclude_tags: [Admin, AI, Gateway, System, Dashboard, Account Transfers]
-  exclude_operations: [listAccounts, createAccount]
+  # Platform billing of the merchant's own HSRCPay plan: dashboard only.
+  exclude_operations:
+    - listAccounts
+    - createAccount
+    - listAccountPlatformSubscriptions
+    - getCurrentAccountPlatformSubscription
+    - getPlatformBilling
+    - createPlatformCheckout
+    - listPlatformInvoices
+    - listPlatformProducts
+    - cancelPlatformSubscription
+    - changePlatformSubscription
   exclude_paths: [/pml/, /v1/public/, /v1/one-time-links/, /v1/notifications/, /v1/api-key, /v1/account-memberships]
 
 # Contract of the next API version (see sdk-design/better-sdk-proposal.md).
