@@ -59,6 +59,18 @@ targets:
 
 The full HSRCPay setup is in [examples/hsrcpay/sdkgen.yaml](examples/hsrcpay/sdkgen.yaml).
 
+## GitHub Action
+
+```yaml
+- uses: hsrcpay/sdk-generator@v1
+  with:
+    spec: https://api.hsrcpay.com/v1/openapi/json
+    targets: typescript
+```
+
+Installs the release binary for the runner and runs `generate`, `check` or `validate`; `changed` tells the next
+step whether to open a pull request. `hsrcpay/sdk-generator/setup@v1` only installs. [Action docs](docs/github-action.md).
+
 ## Generated SDKs
 
 TypeScript:
@@ -92,6 +104,7 @@ let response = hsrcpay.payments().retrieve("pay_1", Default::default()).with_res
 | `crates/sdkgen-emit-typescript` | TypeScript emitter and its templates |
 | `crates/sdkgen-emit-rust` | Rust emitter and its templates |
 | `crates/sdkgen-cli` | The `sdkgen` binary |
+| `action.yml`, `setup/`, `action/` | The GitHub Actions |
 | `tests/e2e` | Fixture API; generates both SDKs and tests them against a local server |
 | `schema/sdkgen.schema.json` | JSON Schema of `sdkgen.yaml` (`sdkgen config schema`) |
 

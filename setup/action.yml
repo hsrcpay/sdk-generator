@@ -1,0 +1,41 @@
+name: Set up sdkgen
+description: Installs the sdkgen SDK generator and adds it to PATH.
+author: Phine Up LLC
+branding:
+  icon: package
+  color: blue
+
+inputs:
+  version:
+    description: >-
+      sdkgen version: `latest`, a major (`v1`), a minor (`v1.2`) or an exact tag (`v1.2.3`).
+      Default: the version of this action, else the latest release.
+    required: false
+    default: ""
+  repository:
+    description: Repository that publishes the sdkgen releases.
+    required: false
+    default: hsrcpay/sdk-generator
+  token:
+    description: Token for the GitHub API. Needed only while that repository is private.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  version:
+    description: Installed sdkgen version (tag).
+    value: ${{ steps.install.outputs.version }}
+  path:
+    description: Path of the sdkgen binary.
+    value: ${{ steps.install.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/../action/install.sh"'
+      env:
+        SDKGEN_VERSION: ${{ inputs.version || github.action_ref }}
+        SDKGEN_REPO: ${{ inputs.repository }}
+        GH_TOKEN: ${{ inputs.token }}

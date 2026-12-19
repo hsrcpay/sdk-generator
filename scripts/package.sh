@@ -24,7 +24,7 @@ cp "target/${target}/release/${exe}" README.md LICENSE "$stage/"
 cd dist
 if [[ "$target" == *windows* ]]; then
   archive="${name}.zip"
-  (cd "$name" && zip -q -r "../${archive}" .)
+  zip -q -r "$archive" "$name"
 else
   archive="${name}.tar.gz"
   tar -czf "$archive" "$name"

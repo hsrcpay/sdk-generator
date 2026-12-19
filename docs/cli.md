@@ -44,6 +44,7 @@ Every flag can also be set by an environment variable, shown in brackets. Any co
 | `--diff` | `SDKGEN_DIFF` | Print unified diffs (implies `--check`) |
 | `--no-clean` | `SDKGEN_NO_CLEAN` | Keep generated files that are no longer produced |
 | `--strict` | `SDKGEN_STRICT` | Fail when the SDK model has warnings |
+| `--report <FILE>` | `SDKGEN_REPORT` | Also write the JSON report of every target to a file |
 
 Exit codes: `0` success, `1` check found changes, `2` error.
 

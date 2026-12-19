@@ -100,3 +100,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.tag.outputs.name }}
+
+  # `uses: hsrcpay/sdk-generator@v1` follows the newest v1.x.y: move the major tag once the binaries are attached.
+  major-tag:
+    needs: [tag, linux-windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.tag.outputs.name }}
+      - name: Move the major tag
+        run: |
+          major="${TAG%%.*}"
+          git tag -f "$major" "$TAG"
+          git push -f origin "refs/tags/${major}"
+        env:
+          TAG: ${{ needs.tag.outputs.name }}

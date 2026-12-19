@@ -131,6 +131,9 @@ struct GenerateArgs {
     /// Fail when the SDK model has warnings.
     #[arg(long, env = "SDKGEN_STRICT")]
     strict: bool,
+    /// Also write the JSON report (every target's created, updated, deleted and unchanged files) to this file.
+    #[arg(long, env = "SDKGEN_REPORT", value_name = "FILE")]
+    report: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -373,9 +376,8 @@ fn generate(global: &Global, args: GenerateArgs, force_check: bool) -> Result<Ex
                 writeln!(out, "{diff}")?;
             }
         }
-        if global.format == Format::Json {
-            json.push(serde_json::json!({ "target": name, "out": result.out_dir, "report": result.report }));
-        } else if !global.quiet {
+        json.push(serde_json::json!({ "target": name, "out": result.out_dir, "report": result.report }));
+        if global.format != Format::Json && !global.quiet {
             let r = &result.report;
             let verb = match (check, r.has_changes()) {
                 (true, true) => "out of date",
@@ -395,6 +397,10 @@ fn generate(global: &Global, args: GenerateArgs, force_check: bool) -> Result<Ex
     }
     if global.format == Format::Json {
         println!("{}", serde_json::to_string_pretty(&json)?);
+    }
+    if let Some(path) = &args.report {
+        std::fs::write(path, serde_json::to_string_pretty(&json)?)
+            .with_context(|| format!("writing the report to {}", path.display()))?;
     }
     Ok(if check && changed { ExitCode::from(1) } else { ExitCode::SUCCESS })
 }
