@@ -519,6 +519,10 @@ impl<'a> Builder<'a> {
                 if location == "header" && param_name.eq_ignore_ascii_case(&self.config.http.idempotency_header) {
                     // The operation documents the idempotency header: the runtime sends it.
                     header_idempotent = true;
+                } else if location == "header"
+                    && self.config.api_version.header.as_deref().is_some_and(|h| param_name.eq_ignore_ascii_case(h))
+                {
+                    // The API version header: the runtime sends it on every request.
                 } else if location != "path" {
                     self.warnings.push(format!(
                         "{}: {location} parameter {:?} is not supported and was skipped",
@@ -531,7 +535,7 @@ impl<'a> Builder<'a> {
             let Some(field_name) = param.get("name").and_then(Value::as_str) else {
                 continue;
             };
-            let schema = param.get("schema").cloned().unwrap_or(Value::Object(Default::default()));
+            let schema = query_param_schema(param.get("schema"));
             let mut field = self.field(
                 &params_name,
                 field_name,
@@ -1271,6 +1275,19 @@ fn json_content(content: &Value) -> Option<Value> {
     entry.get("schema").cloned()
 }
 
+/// Schema of a query parameter. A query value is text on the wire, so a schema that names no type (only a title or
+/// a description) is read as a string instead of an unknown value.
+fn query_param_schema(schema: Option<&Value>) -> Value {
+    let mut schema = schema.cloned().unwrap_or_else(|| Value::Object(Default::default()));
+    if let Some(map) = schema.as_object_mut() {
+        const TYPED: &[&str] = &["type", "$ref", "enum", "const", "anyOf", "oneOf", "allOf", "items", "properties"];
+        if !TYPED.iter().any(|key| map.contains_key(*key)) {
+            map.insert("type".to_owned(), Value::String("string".to_owned()));
+        }
+    }
+    schema
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1376,5 +1393,15 @@ models:
         assert!(api.models.contains_key("Owner"));
         assert_eq!(api.resources[0].children[0].class_name, "PetVaccinations");
         assert!(api.warnings.iter().any(|w| w.contains("adoptPet")));
+    }
+
+    #[test]
+    fn untyped_query_params_are_strings() {
+        let schema = query_param_schema(Some(&json!({"title": "Created from", "description": "ISO-8601 instant."})));
+        assert_eq!(schema["type"], "string");
+        let typed = query_param_schema(Some(&json!({"type": "integer"})));
+        assert_eq!(typed["type"], "integer");
+        let reference = query_param_schema(Some(&json!({"$ref": "#/components/schemas/Status"})));
+        assert!(reference.get("type").is_none());
     }
 }
