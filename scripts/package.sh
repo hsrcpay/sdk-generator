@@ -19,7 +19,7 @@ rm -rf "$stage"
 mkdir -p "$stage"
 exe=sdkgen
 [[ "$target" == *windows* ]] && exe=sdkgen.exe
-cp "target/${target}/release/${exe}" README.md LICENSE "$stage/"
+cp "target/${target}/release/${exe}" README.md LICENSE NOTICE "$stage/"
 
 cd dist
 if [[ "$target" == *windows* ]]; then

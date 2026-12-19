@@ -112,3 +112,11 @@ Development: `cargo test --workspace && tests/e2e/run.sh` (needs Rust and Bun).
 
 Releases are automated with release-please: conventional commits on `main` update a release pull request; merging
 it tags the version and the release workflow attaches the binaries.
+
+## Contributing and license
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md) and the
+[security policy](SECURITY.md).
+
+Licensed under the [Apache License 2.0](LICENSE). Code that sdkgen generates is yours, under any license you choose;
+see [NOTICE](NOTICE).

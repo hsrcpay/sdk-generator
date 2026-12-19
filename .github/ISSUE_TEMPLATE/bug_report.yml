@@ -1,0 +1,56 @@
+name: Bug report
+description: sdkgen crashed, rejected a valid spec or config, or generated wrong code.
+title: "bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for the report. A small spec and config that show the problem help the most.
+  - type: input
+    id: version
+    attributes:
+      label: sdkgen version
+      description: Output of `sdkgen --version`.
+      placeholder: sdkgen 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where does it happen?
+      options:
+        - CLI or configuration
+        - OpenAPI parsing / SDK model
+        - TypeScript output
+        - Rust output
+        - Plugin or templates
+        - GitHub Action
+        - Release binaries
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [macOS, Linux, Windows, GitHub Actions runner]
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you ran, what you expected and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The smallest `sdkgen.yaml` and OpenAPI snippet that show it, and the command you ran.
+      render: yaml
+  - type: textarea
+    id: output
+    attributes:
+      label: Output or error
+      description: Paste the terminal output. Remove API keys and other secrets first.
+      render: shell

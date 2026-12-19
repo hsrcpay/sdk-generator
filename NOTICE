@@ -1,0 +1,10 @@
+sdkgen
+Copyright 2026 Phine Up LLC
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Generated code: the files sdkgen writes into your SDKs, including the runtime files copied from its templates,
+belong to you. You may use, modify and license them under any terms you choose, without attribution to sdkgen.
+
+"hsrcpay" and "Phine Up" are names of Phine Up LLC. The license does not grant permission to use them, except to
+describe where this software comes from.
