@@ -1,0 +1,47 @@
+# {{ marker }}
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = {{ distribution | tojson }}
+version = {{ version | tojson }}
+description = {{ project.description | tojson }}
+readme = "README.md"
+requires-python = ">=3.10"
+{% if project.license is startingwith("SEE LICENSE") %}
+license = { file = "LICENSE" }
+{% else %}
+license = { text = {{ project.license | tojson }} }
+{% endif %}
+{% if project.author_name %}
+authors = [{ name = {{ project.author_name | tojson }}{% if project.author_email %}, email = {{ project.author_email | tojson }}{% endif %} }]
+{% endif %}
+{% if project.keywords %}
+keywords = [{% for k in project.keywords %}{{ k | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}]
+{% endif %}
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Typing :: Typed",
+  "Intended Audience :: Developers",
+]
+dependencies = ["httpx>=0.27,<1", "typing_extensions>=4.7"]
+
+[project.urls]
+{% if project.homepage %}
+Homepage = {{ project.homepage | tojson }}
+{% endif %}
+{% if repository %}
+Repository = {{ repository | tojson }}
+Issues = {{ (repository ~ "/issues") | tojson }}
+{% endif %}
+{% if project.docs_url %}
+Documentation = {{ project.docs_url | tojson }}
+{% endif %}
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/{{ module }}"]
+
+[tool.mypy]
+strict = true
+python_version = "3.10"

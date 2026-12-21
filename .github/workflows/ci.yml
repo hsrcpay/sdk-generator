@@ -19,7 +19,7 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -31,13 +31,39 @@ jobs:
             .
             tests/e2e/rust
       - uses: oven-sh/setup-bun@v2
+      # Toolchains of the generated SDKs, at the oldest version each SDK supports. Every one caches its downloads.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: crates/sdkgen-emit-python/templates/pyproject.toml
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false # the generated Go SDK and its test have no dependencies
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.1"
+          tools: composer:v2
+          coverage: none
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/composer
+          key: composer-${{ runner.os }}-${{ hashFiles('tests/e2e/php/composer.json', 'crates/sdkgen-emit-php/templates/composer.json') }}
+          restore-keys: composer-${{ runner.os }}-
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Unit tests
         run: cargo test --workspace --locked
-      - name: End-to-end tests (generated TypeScript and Rust SDKs)
+      - name: End-to-end tests (generated TypeScript, Rust, Python, Go, PHP and Java SDKs)
         run: tests/e2e/run.sh
       - name: Generated code is up to date with the fixture
         run: target/debug/sdkgen -C tests/e2e check
@@ -48,7 +74,7 @@ jobs:
           SDKGEN_BINARY: ${{ github.workspace }}/target/debug/sdkgen
         with:
           command: check
-          targets: typescript, rust
+          targets: typescript, rust, python, go, php, java
           working-directory: tests/e2e
       - name: GitHub Action reports no changes
         run: test "$CHANGED" = false

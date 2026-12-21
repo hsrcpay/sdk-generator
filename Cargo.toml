@@ -17,6 +17,10 @@ publish = false
 sdkgen-core = { path = "crates/sdkgen-core" }
 sdkgen-emit-typescript = { path = "crates/sdkgen-emit-typescript" }
 sdkgen-emit-rust = { path = "crates/sdkgen-emit-rust" }
+sdkgen-emit-python = { path = "crates/sdkgen-emit-python" }
+sdkgen-emit-go = { path = "crates/sdkgen-emit-go" }
+sdkgen-emit-php = { path = "crates/sdkgen-emit-php" }
+sdkgen-emit-java = { path = "crates/sdkgen-emit-java" }
 anyhow = "1"
 clap = { version = "4.5", features = ["derive", "env", "wrap_help"] }
 clap_complete = "4.5"
