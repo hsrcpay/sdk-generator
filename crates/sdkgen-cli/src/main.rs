@@ -174,6 +174,10 @@ fn registry() -> Registry {
     let mut registry = Registry::default();
     registry.register(Box::new(sdkgen_emit_typescript::TypeScriptEmitter));
     registry.register(Box::new(sdkgen_emit_rust::RustEmitter));
+    registry.register(Box::new(sdkgen_emit_python::PythonEmitter));
+    registry.register(Box::new(sdkgen_emit_go::GoEmitter));
+    registry.register(Box::new(sdkgen_emit_php::PhpEmitter));
+    registry.register(Box::new(sdkgen_emit_java::JavaEmitter));
     registry
 }
 

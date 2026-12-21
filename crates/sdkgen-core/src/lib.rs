@@ -15,6 +15,7 @@ pub mod loader;
 pub mod naming;
 pub mod run;
 pub mod spec;
+pub mod support;
 
 pub use builder::build;
 pub use config::Config;

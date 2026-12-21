@@ -203,6 +203,17 @@ targets:
   rust:
     out: ../acme-rust
     package: acme
+  python:
+    out: ../acme-python
+    package: acme                 # PyPI name; options.module sets the import name
+  go:
+    out: ../acme-go
+    package: github.com/acme/acme-go   # module path
+  php:
+    out: ../acme-php              # Composer name and namespace come from options
+  java:
+    out: ../acme-java
+    package: com.acme             # Java package; options set group_id and artifact_id
   docs:
     emitter: plugin               # any program, see plugins.md
     command: [bun, ./scripts/emit-docs.ts]

@@ -129,6 +129,11 @@ impl Templates {
         env.add_filter("snake", |s: String| crate::naming::snake(&s));
         env.add_filter("kebab", |s: String| crate::naming::kebab(&s));
         env.add_filter("shouty", |s: String| crate::naming::shouty(&s));
+        env.add_filter("php", |v: minijinja::Value| -> Result<String, minijinja::Error> {
+            let json: serde_json::Value = serde_json::to_value(&v)
+                .map_err(|e| minijinja::Error::new(minijinja::ErrorKind::InvalidOperation, e.to_string()))?;
+            Ok(crate::support::php_literal(&json))
+        });
         for (name, source) in builtin {
             env.add_template(name, source).with_context(|| format!("built-in template {name}"))?;
         }

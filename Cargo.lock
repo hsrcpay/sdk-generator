@@ -605,6 +605,10 @@ dependencies = [
  "clap_complete",
  "schemars",
  "sdkgen-core",
+ "sdkgen-emit-go",
+ "sdkgen-emit-java",
+ "sdkgen-emit-php",
+ "sdkgen-emit-python",
  "sdkgen-emit-rust",
  "sdkgen-emit-typescript",
  "serde",
@@ -628,6 +632,43 @@ dependencies = [
  "thiserror",
  "ureq",
  "walkdir",
+]
+
+[[package]]
+name = "sdkgen-emit-go"
+version = "0.1.1"
+dependencies = [
+ "anyhow",
+ "indexmap",
+ "sdkgen-core",
+ "serde_json",
+]
+
+[[package]]
+name = "sdkgen-emit-java"
+version = "0.1.1"
+dependencies = [
+ "anyhow",
+ "sdkgen-core",
+ "serde_json",
+]
+
+[[package]]
+name = "sdkgen-emit-php"
+version = "0.1.1"
+dependencies = [
+ "anyhow",
+ "sdkgen-core",
+ "serde_json",
+]
+
+[[package]]
+name = "sdkgen-emit-python"
+version = "0.1.1"
+dependencies = [
+ "anyhow",
+ "sdkgen-core",
+ "serde_json",
 ]
 
 [[package]]

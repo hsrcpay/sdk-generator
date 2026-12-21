@@ -7,3 +7,15 @@ node_modules
 .DS_Store
 tests/e2e/rust/Cargo.lock
 /dist
+/tests/e2e/python/out
+/tests/e2e/python/.venv
+/tests/e2e/go/out
+/tests/e2e/php/out
+/tests/e2e/php/vendor
+/tests/e2e/php/composer.lock
+/tests/e2e/java/out
+/tests/e2e/java/build
+/tests/e2e/java/.gradle
+__pycache__/
+.pytest_cache/
+.mypy_cache/

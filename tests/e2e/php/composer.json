@@ -1,0 +1,16 @@
+{
+    "name": "acme/e2e",
+    "description": "End-to-end test of the generated PHP SDK.",
+    "type": "project",
+    "license": "Apache-2.0",
+    "repositories": [{ "type": "path", "url": "./out", "options": { "symlink": true } }],
+    "require": {
+        "php": ">=8.1",
+        "acme/acme-php": "*@dev"
+    },
+    "require-dev": {
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^10.5"
+    },
+    "config": { "sort-packages": true }
+}

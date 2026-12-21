@@ -23,7 +23,7 @@ targets:
 
 A file in the directory replaces the built-in file with the same path; files you did not copy keep the built-in
 version. Templates see the whole IR (`project`, `http`, `auth`, `errors`, `webhooks`, ...) and have the filters
-`pascal`, `camel`, `snake`, `kebab`, `shouty` and `tojson`. `extra_templates` (TypeScript) renders more files of
+`pascal`, `camel`, `snake`, `kebab`, `shouty`, `tojson` and `php` (a PHP literal). `extra_templates` (TypeScript) renders more files of
 your own.
 
 ## 2. Plugin emitters
@@ -53,5 +53,10 @@ added within a version. See [examples/plugins/api-reference.ts](../examples/plug
 
 ## 3. Built-in emitters (Rust)
 
+Built in: `typescript`, `rust`, `python`, `go`, `php` and `java` (`crates/sdkgen-emit-*`).
+
 A new built-in language is a crate that implements `sdkgen_core::Emitter` (`id`, `description`, `templates`,
-`options`, `emit`) and is registered in `crates/sdkgen-cli`. The TypeScript and Rust emitters are the reference.
+`options`, `emit`) and is registered in `crates/sdkgen-cli`. The TypeScript and Rust emitters are the reference. Helpers every emitter
+shares (error classes, union tags, validation specs, manifests) live in `sdkgen_core::support`. A new emitter adds
+a target to `tests/e2e/sdkgen.yaml`, a test project under `tests/e2e/<language>/` that runs against the mock server,
+a step in `tests/e2e/run.sh` and a surface test in `crates/sdkgen-cli/tests/emitters.rs`.

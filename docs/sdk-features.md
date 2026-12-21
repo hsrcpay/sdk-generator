@@ -1,7 +1,10 @@
 # What the generated SDKs contain
 
-Both emitters produce the same feature set, written the way each language expects. Everything below is covered by
-`tests/e2e` (21 tests per language against a local HTTP server).
+Every emitter produces the same feature set, written the way each language expects. Everything below is covered by
+`tests/e2e`: each generated SDK is type-checked (tsc, clippy, mypy `--strict`, `go vet` + `gofmt`, PHPStan level max,
+javac `-Xlint:all` with no warnings) and tested against the local mock server `tests/e2e/mock/server.py`
+(TypeScript 21, Rust 21, Python 23, Go 23, PHP 22, Java 22 tests). `crates/sdkgen-cli/tests/emitters.rs` checks that
+every emitter is deterministic and exposes the expected public surface.
 
 | Feature | TypeScript | Rust |
 | --- | --- | --- |
@@ -29,6 +32,24 @@ Both emitters produce the same feature set, written the way each language expect
 | Webhook formats | `t=<unix>,v1=<hex>` with tolerance and several `v1` for rotation; legacy `sha256=<hex>` | same, constant-time compare |
 | Build | ESM + CJS + types with Bun | `rustls` (default) or `native-tls` feature |
 
+| Feature | Python | Go | PHP | Java |
+| --- | --- | --- | --- | --- |
+| Client per key kind | `AcmeClient(key)`, `AcmePublicClient`, `AsyncAcmeClient` | `NewClient(key, opts...)`, `NewPublicClient` | `new AcmeClient($key, $options)`, `AcmePublicClient` | `AcmeClient.builder().apiKey(key).build()` |
+| Key from env | `AcmeClient()` | `NewClientFromEnv()` | `new AcmeClient()` | `builder()` without `apiKey` |
+| Wrong key kind | `ValidationError` from the constructor | error from `NewClient` | `ValidationException` from the constructor | `ValidationException` from `build()` |
+| Typed params | keyword arguments, validated before sending | structs with pointers for optional fields (`Ptr(v)`), `validate()` before sending | PHPStan array shapes, validated before sending | builders, validated before sending |
+| Typed responses | `TypedDict`, unknown keys kept | structs, unknown enum values kept as strings | PHPStan array shapes | records, unknown enum values kept |
+| Explicit `null` | `description=None` | `Null[T]()` where the field is nullable | `'description' => null` | `.description(null)` |
+| Unions | `TypedDict` per variant | interface implemented by each variant | array shapes per variant | interface implemented by each variant, `JsonNode` without a discriminator |
+| Typed errors | `NotFoundError`, `RateLimitError`, ... extend `APIError` | `*Error` + `errors.Is(err, ErrNotFound)`, `KindOf(err)` | `NotFoundException`, ... extend `ApiException`, `ErrorKind::of()` | `ApiException` + `ErrorKind.of()` |
+| Error codes | `ErrorCode.CARD_DECLINED` | `ErrorCodeCardDeclined` | `ErrorCode::CARD_DECLINED` | `ErrorCode.CARD_DECLINED` |
+| Retries, safe retries, auto and caller idempotency key | same as TypeScript | same | same | same |
+| Per-call overrides | `request_options={"timeout", "max_retries", "headers", "idempotency_key"}` | `WithTimeout`, `WithMaxRetries`, `WithHeader`, `WithIdempotencyKey` | `new RequestOptions(timeout:, maxRetries:, headers:, idempotencyKey:)` | `RequestOptions.builder()` |
+| Pagination | iterate the page (`for` / `async for`) | `ListAutoPaging` (range over func) | `foreach` over the page | `for` over the page, `.stream()` |
+| Raw response | `.with_raw_response.<method>()` | `WithResponseInto(&response)` | `$client->getLastResponse()` | `RequestOptions.builder().onResponse(..)` |
+| Webhooks | `webhooks.verify_signature`, `construct_event` | `VerifyWebhookSignature`, `ConstructWebhookEvent` | `Webhook::verifySignature`, `constructEvent` | `Webhook.verifySignature`, `constructEvent` |
+| Package | `pyproject.toml` (hatchling), httpx, Python 3.10+ | Go module, standard library only, Go 1.24+ | Composer, Guzzle or any PSR-18 client, PHP 8.1+ | Gradle, `java.net.http` + Jackson, Java 17+ |
+
 ## Compared with today's hand-written SDKs
 
 ```
@@ -51,4 +72,7 @@ publishable clients, retry statuses, 30 s timeout, 2 retries and the 8 s backoff
 - Model names come from the spec's inline schemas. A few are long (`ConfirmPaymentParamsPaymentMethod1Data2Brand`);
   rename them in `models.rename` or give the schemas names in the backend's OpenAPI.
 - Cursor pagination is not generated yet; offset pages (`page`, `limit`) are.
-- Only TypeScript and Rust emitters exist. Python, Go, PHP and Java come after the code review.
+- PHP decodes JSON to arrays, so an empty nested object and an empty list both read as `[]`.
+- Java keeps response unions that have no discriminator as `JsonNode`.
+- Java's `HttpClient` repeats a dropped GET once by itself, before the SDK's own retries.
+- Go enum constants follow Go casing (`CurrencyUsd`, not `CurrencyUSD`).
