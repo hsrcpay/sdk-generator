@@ -525,7 +525,8 @@ impl<'a> Generator<'a> {
             } else if field.nullable {
                 (format!("Nullable[{base}]"), format!("json:\"{wire},omitzero\""))
             } else if collection || interface {
-                (base.clone(), format!("json:\"{wire},omitempty\""))
+                // `omitzero` leaves out nil only, so an empty list or map can still be sent to clear a value.
+                (base.clone(), format!("json:\"{wire},omitzero\""))
             } else {
                 (format!("*{base}"), format!("json:\"{wire},omitempty\""))
             };
@@ -579,7 +580,9 @@ impl<'a> Generator<'a> {
         let mut out = String::new();
         for f in &fields {
             let (guard, expr) = if f.ty == f.base {
-                (None, format!("p.{}", f.ident))
+                // An optional list or map has no pointer: nil means it was left out.
+                let guard = (!f.field.required).then(|| format!("p.{} != nil", f.ident));
+                (guard, format!("p.{}", f.ident))
             } else if f.ty.starts_with("Nullable[") {
                 (Some(format!("p.{}.Valid", f.ident)), format!("p.{}.Value", f.ident))
             } else if f.ty.starts_with('*') {
