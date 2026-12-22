@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.0](https://github.com/hsrcpay/sdk-generator/compare/v0.1.1...v0.2.0) (2026-12-22)
+
+
+### Features
+
+* access tokens and extra templates for PHP and Java, keep released versions ([#9](https://github.com/hsrcpay/sdk-generator/issues/9)) ([5734d3c](https://github.com/hsrcpay/sdk-generator/commit/5734d3c40168df3c2d8ef8bc7bba7c0bdd90b696))
+* add Python, Go, PHP and Java emitters with e2e tests ([c79af0d](https://github.com/hsrcpay/sdk-generator/commit/c79af0d5b7ed97e1cef418e2d272bb9935170024))
+* add Python, Go, PHP and Java emitters with e2e tests ([db6e7fc](https://github.com/hsrcpay/sdk-generator/commit/db6e7fc004888b488029dd8d17ef3cd66710f1f0))
+
 ## [0.1.1](https://github.com/hsrcpay/sdk-generator/compare/v0.1.0...v0.1.1) (2026-12-19)
 
 
