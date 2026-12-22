@@ -230,7 +230,11 @@ impl<'a> Generator<'a> {
         files.push(GeneratedFile::new(format!("{root}/py.typed"), format!("{}\n", self.header)));
         files.push(GeneratedFile::new(
             format!("{root}/_version.py"),
-            format!("{}\n\nVERSION = {}\n", self.header, serde_json::to_string(&self.version())?),
+            format!(
+                "{}\n\nVERSION = {}  # x-release-please-version\n",
+                self.header,
+                serde_json::to_string(&self.version())?
+            ),
         ));
         files.push(GeneratedFile::new(format!("{root}/_schemas.py"), self.schemas_file()));
 
