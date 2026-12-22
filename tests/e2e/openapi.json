@@ -51,6 +51,15 @@
           "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Charge" } } } } } } }
       }
     },
+    "/v1/charges/{id}/refunds": {
+      "post": {
+        "operationId": "createChargeRefund",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "properties": { "amount": { "type": "integer" } } } } } },
+        "responses": { "200": { "content": { "application/json": { "schema": {
+          "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Refund" } } } } } } }
+      }
+    },
     "/v1/charges/{id}/refunds/{refund_id}": {
       "get": {
         "operationId": "getChargeRefund",

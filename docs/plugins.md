@@ -23,8 +23,8 @@ targets:
 
 A file in the directory replaces the built-in file with the same path; files you did not copy keep the built-in
 version. Templates see the whole IR (`project`, `http`, `auth`, `errors`, `webhooks`, ...) and have the filters
-`pascal`, `camel`, `snake`, `kebab`, `shouty`, `tojson` and `php` (a PHP literal). `extra_templates` (TypeScript) renders more files of
-your own.
+`pascal`, `camel`, `snake`, `kebab`, `shouty`, `tojson` and `php` (a PHP literal). `extra_templates` (TypeScript, PHP,
+Java) renders more files of your own.
 
 ## 2. Plugin emitters
 

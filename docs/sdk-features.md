@@ -3,7 +3,7 @@
 Every emitter produces the same feature set, written the way each language expects. Everything below is covered by
 `tests/e2e`: each generated SDK is type-checked (tsc, clippy, mypy `--strict`, `go vet` + `gofmt`, PHPStan level max,
 javac `-Xlint:all` with no warnings) and tested against the local mock server `tests/e2e/mock/server.py`
-(TypeScript 21, Rust 21, Python 23, Go 23, PHP 22, Java 22 tests). `crates/sdkgen-cli/tests/emitters.rs` checks that
+(TypeScript 21, Rust 21, Python 24, Go 23, PHP 24, Java 24 tests). `crates/sdkgen-cli/tests/emitters.rs` checks that
 every emitter is deterministic and exposes the expected public surface.
 
 | Feature | TypeScript | Rust |
@@ -37,6 +37,7 @@ every emitter is deterministic and exposes the expected public surface.
 | Client per key kind | `AcmeClient(key)`, `AcmePublicClient`, `AsyncAcmeClient` | `NewClient(key, opts...)`, `NewPublicClient` | `new AcmeClient($key, $options)`, `AcmePublicClient` | `AcmeClient.builder().apiKey(key).build()` |
 | Key from env | `AcmeClient()` | `NewClientFromEnv()` | `new AcmeClient()` | `builder()` without `apiKey` |
 | Wrong key kind | `ValidationError` from the constructor | error from `NewClient` | `ValidationException` from the constructor | `ValidationException` from `build()` |
+| OAuth access token instead of a key | n/a | n/a | `AcmeClient::withAccessToken($token, $options)` with `access_tokens: true` | `AcmeClient.withAccessToken(token).build()` with `access_tokens: true` |
 | Typed params | keyword arguments, validated before sending | structs with pointers for optional fields (`Ptr(v)`), `validate()` before sending | PHPStan array shapes, validated before sending | builders, validated before sending |
 | Typed responses | `TypedDict`, unknown keys kept | structs, unknown enum values kept as strings | PHPStan array shapes | records, unknown enum values kept |
 | Explicit `null` | `description=None` | `Null[T]()` where the field is nullable | `'description' => null` | `.description(null)` |

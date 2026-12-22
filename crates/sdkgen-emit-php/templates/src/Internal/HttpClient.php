@@ -24,6 +24,9 @@ use {{ namespace }}\RequestOptions;
  *
  * @phpstan-type ClientOptions array{
  *     base_url?: string,
+{% if access_tokens %}
+ *     access_token?: string,
+{% endif %}
  *     timeout?: float|int,
  *     max_retries?: int,
  *     retry_delay?: float|int,
@@ -38,7 +41,7 @@ use {{ namespace }}\RequestOptions;
  */
 final class HttpClient
 {
-    public const VERSION = {{ version | php }};
+    public const VERSION = {{ version | php }}; // x-release-please-version
     public const DEFAULT_BASE_URL = {{ project.base_url | php }};
 {% if api_version.header %}
     public const API_VERSION = {{ api_version.value | php }};
@@ -47,7 +50,7 @@ final class HttpClient
     public const DEFAULT_MAX_RETRIES = {{ http.max_retries }};
     public const DEFAULT_RETRY_DELAY = {{ retry_delay_s }};
     private const MAX_BACKOFF = {{ max_backoff_s }};
-    private const USER_AGENT = {{ (user_agent ~ "/" ~ version) | php }};
+    private const USER_AGENT = {{ (user_agent ~ "/") | php }} . self::VERSION;
     private const RETRYABLE_STATUS = {{ http.retry_statuses | php }};
     /** Methods that are safe to send twice. */
     private const SAFE_TO_REPEAT = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE'];
@@ -237,7 +240,8 @@ final class HttpClient
         $psr = $this->requestFactory->createRequest($request->method, $url);
         $headers = [
             ...$this->headers,
-            {{ auth.header | php }} => {{ auth_prefix | php }} . $this->apiKey,
+            // An empty key sends no credential: endpoints that authenticate the call by its body.
+            ...($this->apiKey === '' ? [] : [{{ auth.header | php }} => {{ auth_prefix | php }} . $this->apiKey]),
             'Accept' => 'application/json',
             'User-Agent' => self::USER_AGENT,
 {% if api_version.header %}

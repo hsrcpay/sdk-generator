@@ -132,11 +132,8 @@ final class Request {
             given.forEach((key, value) -> (queryFields.contains(key) ? query : rest).put(key, value));
             Object payload = body;
             boolean sends = hasBody;
-            if (!sends && !rest.isEmpty()) {
+            if (!sends && (emptyBody || !rest.isEmpty())) {
                 payload = bodyWrapper != null ? Map.of(bodyWrapper, rest) : rest;
-                sends = true;
-            } else if (!sends && emptyBody) {
-                payload = Map.of();
                 sends = true;
             }
             return new Request(method, path, query, payload, sends, idempotent, retry);

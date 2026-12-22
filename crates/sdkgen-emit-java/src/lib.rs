@@ -52,7 +52,9 @@ const OPTIONS: &[(&str, &str, &str)] = &[
     ("group_id", "<package>", "Maven group id"),
     ("artifact_id", "<slug>-java", "Maven artifact id (and Gradle project name)"),
     ("user_agent", "<slug>-java", "User-Agent product token"),
+    ("access_tokens", "false", "Server clients get `withAccessToken()`, for OAuth access tokens instead of an API key"),
     ("scaffold", "true", "Write README.md when missing"),
+    ("extra_templates", "[]", "More template paths (from the templates dir) to render into the output"),
 ];
 
 impl Emitter for JavaEmitter {
@@ -256,6 +258,8 @@ struct Generator<'a> {
     package: String,
     prefix: String,
     tags: HashSet<(String, String)>,
+    /// Option `access_tokens`.
+    access_tokens: bool,
 }
 
 /// How a TypeRef is written in Java, and how its Jackson type is built at run time.
@@ -279,6 +283,7 @@ impl<'a> Generator<'a> {
             package: ctx.target.package.clone().unwrap_or_else(|| format!("com.{slug}")),
             prefix: pascal(&api.project.prefix),
             tags: union_tags(api),
+            access_tokens: ctx.option("access_tokens", false)?,
         })
     }
 
@@ -310,6 +315,10 @@ impl<'a> Generator<'a> {
                 p if p.starts_with("java/") => files.push(GeneratedFile::new(self.src(&p["java/".len()..]), text)),
                 _ => files.push(GeneratedFile::new(*path, text)),
             }
+        }
+        for extra in self.ctx.option::<Vec<String>>("extra_templates", Vec::new())? {
+            let text = limit_blank_lines(&self.ctx.templates.render(&extra, &context)?, 1);
+            files.push(GeneratedFile::new(extra, text));
         }
         for class in error_classes(self.api) {
             let name = exception_name(&class.name);
@@ -367,7 +376,16 @@ impl<'a> Generator<'a> {
     }
 
     fn version(&self) -> String {
-        self.ctx.target.version.clone().unwrap_or_else(|| "0.1.0".into())
+        self.ctx
+            .target
+            .version
+            .clone()
+            .or_else(|| {
+                let text = self.ctx.existing(&self.src("HttpTransport.java"))?;
+                let line = text.lines().find(|l| l.contains(" String VERSION = "))?;
+                line.split('"').nth(1).map(str::to_owned)
+            })
+            .unwrap_or_else(|| "0.1.0".into())
     }
 
     fn template_context(&self) -> Result<Value> {
@@ -422,6 +440,7 @@ impl<'a> Generator<'a> {
             "group_id": self.ctx.option("group_id", self.package.clone())?,
             "artifact_id": self.ctx.option("artifact_id", format!("{slug}-java"))?,
             "version": self.version(),
+            "access_tokens": self.access_tokens,
             "client_class": api.clients.first().map(|c| self.client_class(c)).unwrap_or_else(|| format!("{}Client", self.prefix)),
         }))
     }
@@ -875,7 +894,7 @@ impl<'a> Generator<'a> {
         if let Some(w) = &method.body_wrapper {
             builder.push(format!(".bodyWrapper({})", jstr(w)));
         }
-        if method.empty_body {
+        if method.has_body() {
             builder.push(".emptyBody()".into());
         }
         if let Some(ty) = &method.body_type {
@@ -1009,11 +1028,21 @@ impl<'a> Generator<'a> {
         }
         let kind = client.key.as_ref().map(|k| format!("KeyKind.{}", java_const(k))).unwrap_or_else(|| "null".into());
         let option = java_ident(&client.key_option);
-        out.push_str(&format!(
-            "\n    private {class}(Builder builder) {{\n        String key = KeyKind.resolve(builder.{option}, {kind}, {}, {}, {});\n        this.http = new HttpTransport(key, new HttpTransport.Settings(builder.baseUrl, builder.timeout, builder.maxRetries,\n                builder.retryDelay, builder.apiVersion, builder.headers, builder.httpClient));\n{inits}    }}\n",
+        let access_tokens = self.access_tokens && client.server_only;
+        let mut key = format!(
+            "KeyKind.resolve(builder.{option}, {kind}, {}, {}, {})",
             jstr(&class),
             jstr(&option),
             client.server_only
+        );
+        if access_tokens {
+            key = format!(
+                "builder.accessToken != null\n                ? KeyKind.accessToken(builder.accessToken, {})\n                : {key}",
+                jstr(&class)
+            );
+        }
+        out.push_str(&format!(
+            "\n    private {class}(Builder builder) {{\n        String key = {key};\n        this.http = new HttpTransport(key, new HttpTransport.Settings(builder.baseUrl, builder.timeout, builder.maxRetries,\n                builder.retryDelay, builder.apiVersion, builder.headers, builder.httpClient));\n{inits}    }}\n"
         ));
         let env = if client.server_only {
             format!(" Default: the {} environment variable.", api.project.api_key_env)
@@ -1021,6 +1050,18 @@ impl<'a> Generator<'a> {
             String::new()
         };
         out.push_str("\n    /** A builder; {@link Builder#build()} checks the key and the options. Nothing is sent. */\n    public static Builder builder() {\n        return new Builder();\n    }\n");
+        if access_tokens {
+            out.push('\n');
+            out.push_str(&javadoc(
+                &[
+                    "A builder of a client that authenticates with an OAuth access token instead of an API key. Access"
+                        .into(),
+                    "tokens are short lived: build a new client after a refresh.".into(),
+                ],
+                "    ",
+            ));
+            out.push_str("    public static Builder withAccessToken(String accessToken) {\n        Builder builder = new Builder();\n        builder.accessToken = accessToken == null ? \"\" : accessToken;\n        return builder;\n    }\n");
+        }
         out.push_str(&accessors);
         if let Some(marker) = &api.auth.test_marker {
             out.push_str(&format!(
@@ -1033,8 +1074,9 @@ impl<'a> Generator<'a> {
         } else {
             ""
         };
+        let token_field = if access_tokens { "        private String accessToken;\n" } else { "" };
         out.push_str(&format!(
-            "\n    /** Builds a {{@link {class}}}. */\n    public static final class Builder {{\n        private String {option};\n        private String baseUrl;\n        private Duration timeout;\n        private int maxRetries = HttpTransport.DEFAULT_MAX_RETRIES;\n        private Duration retryDelay;\n        private String apiVersion;\n        private final Map<String, String> headers = new LinkedHashMap<>();\n        private HttpClient httpClient;\n\n        private Builder() {{\n        }}\n\n{}        public Builder {option}(String {option}) {{\n            this.{option} = {option};\n            return this;\n        }}\n\n        /** API origin. Default: {{@code {}}}. */\n        public Builder baseUrl(String baseUrl) {{\n            this.baseUrl = baseUrl;\n            return this;\n        }}\n\n        /** Timeout of each attempt. */\n        public Builder timeout(Duration timeout) {{\n            this.timeout = timeout;\n            return this;\n        }}\n\n        /** How many times a failed call is repeated when that is safe. {{@code 0}} turns retries off. */\n        public Builder maxRetries(int maxRetries) {{\n            this.maxRetries = maxRetries;\n            return this;\n        }}\n\n        /** Base delay of the exponential backoff. */\n        public Builder retryDelay(Duration retryDelay) {{\n            this.retryDelay = retryDelay;\n            return this;\n        }}\n{version}\n        /** A header sent with every request. */\n        public Builder header(String name, String value) {{\n            this.headers.put(name, value);\n            return this;\n        }}\n\n        /** Your own {{@link HttpClient}} (proxies, executors). */\n        public Builder httpClient(HttpClient httpClient) {{\n            this.httpClient = httpClient;\n            return this;\n        }}\n\n        /**\n         * Checks the key and the options and creates the client. Nothing is sent.\n         *\n         * @throws ValidationException when the key or an option is invalid\n         */\n        public {class} build() {{\n            return new {class}(this);\n        }}\n    }}\n}}\n",
+            "\n    /** Builds a {{@link {class}}}. */\n    public static final class Builder {{\n        private String {option};\n{token_field}        private String baseUrl;\n        private Duration timeout;\n        private int maxRetries = HttpTransport.DEFAULT_MAX_RETRIES;\n        private Duration retryDelay;\n        private String apiVersion;\n        private final Map<String, String> headers = new LinkedHashMap<>();\n        private HttpClient httpClient;\n\n        private Builder() {{\n        }}\n\n{}        public Builder {option}(String {option}) {{\n            this.{option} = {option};\n            return this;\n        }}\n\n        /** API origin. Default: {{@code {}}}. */\n        public Builder baseUrl(String baseUrl) {{\n            this.baseUrl = baseUrl;\n            return this;\n        }}\n\n        /** Timeout of each attempt. */\n        public Builder timeout(Duration timeout) {{\n            this.timeout = timeout;\n            return this;\n        }}\n\n        /** How many times a failed call is repeated when that is safe. {{@code 0}} turns retries off. */\n        public Builder maxRetries(int maxRetries) {{\n            this.maxRetries = maxRetries;\n            return this;\n        }}\n\n        /** Base delay of the exponential backoff. */\n        public Builder retryDelay(Duration retryDelay) {{\n            this.retryDelay = retryDelay;\n            return this;\n        }}\n{version}\n        /** A header sent with every request. */\n        public Builder header(String name, String value) {{\n            this.headers.put(name, value);\n            return this;\n        }}\n\n        /** Your own {{@link HttpClient}} (proxies, executors). */\n        public Builder httpClient(HttpClient httpClient) {{\n            this.httpClient = httpClient;\n            return this;\n        }}\n\n        /**\n         * Checks the key and the options and creates the client. Nothing is sent.\n         *\n         * @throws ValidationException when the key or an option is invalid\n         */\n        public {class} build() {{\n            return new {class}(this);\n        }}\n    }}\n}}\n",
             javadoc(&[format!("{key_doc}{env}")], "        "),
             api.project.base_url
         ));

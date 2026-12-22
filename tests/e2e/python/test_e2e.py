@@ -91,6 +91,12 @@ def test_splits_query_and_body_fields_and_sends_explicit_nulls() -> None:
     assert request["body"] == {"amount": 500, "currency": "USD", "description": None, "capture": False}
 
 
+def test_sends_an_empty_object_when_no_body_field_is_given() -> None:
+    queue(ok({"id": "re_1", "amount": 5}))
+    client().charges.refunds.create("ch_1")
+    assert seen()[0]["body"] == {}
+
+
 def test_repeats_array_query_params_and_leaves_out_false_flags() -> None:
     page = {"data": [], "total": 0, "page": 1, "limit": 10, "pages": 0}
     queue(reply(200, page), reply(200, page))

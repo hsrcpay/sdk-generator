@@ -306,7 +306,7 @@ impl<'a> Generator<'a> {
             .or_else(|| {
                 let text = self.ctx.existing("types.go")?;
                 let line = text.lines().find(|l| l.starts_with("const Version = "))?;
-                Some(line.trim_start_matches("const Version = ").trim().trim_matches('"').to_owned())
+                line.split('"').nth(1).map(str::to_owned)
             })
             .unwrap_or_else(|| "0.1.0".into())
     }

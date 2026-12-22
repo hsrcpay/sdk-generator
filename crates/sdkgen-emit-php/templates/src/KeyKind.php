@@ -86,6 +86,25 @@ final class KeyKind
         return $key;
     }
 
+{% if access_tokens %}
+    /**
+     * The trimmed OAuth access token, after checking that it is present and not an API key.
+     *
+     * @internal
+     */
+    public static function accessToken(string $token, string $client): string
+    {
+        $token = trim($token);
+        if ($token === '') {
+            throw new ValidationException("{$client} arguments", ['accessToken is required']);
+        }
+        if (self::detect($token) !== null) {
+            throw new ValidationException("{$client} arguments", ['accessToken is an API key: pass it to the constructor']);
+        }
+        return $token;
+    }
+
+{% endif %}
     private static function mismatch(string $client, string $expected, ?string $actual): string
     {
         $example = self::EXAMPLES[$expected] ?? '';

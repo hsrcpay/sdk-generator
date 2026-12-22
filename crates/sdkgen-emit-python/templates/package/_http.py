@@ -152,10 +152,8 @@ def prepare(
     body_part = {k: v for k, v in given.items() if k not in query}
     payload: Any = body
     if body is NOT_GIVEN:
-        if body_part:
+        if body_part or empty_body:
             payload = {body_wrapper: body_part} if body_wrapper else body_part
-        elif empty_body:
-            payload = {}
     return Request(method, path, query_part, payload, idempotent, retry, kind)
 
 

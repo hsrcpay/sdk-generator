@@ -22,5 +22,5 @@ targets:
   rust: { out: ./rust/out, package: acme }
   python: { out: ./python/out, package: acme }
   go: { out: ./go/out, package: example.com/acme }
-  php: { out: ./php/out }
-  java: { out: ./java/out, package: com.acme }
+  php: { out: ./php/out, options: { access_tokens: true } }
+  java: { out: ./java/out, package: com.acme, options: { access_tokens: true } }

@@ -44,6 +44,46 @@ final class Validator
         }
     }
 
+    /**
+     * `$value` with every empty array that stands for a JSON object replaced, so it is sent as `{}` and not `[]`.
+     *
+     * @param list<mixed> $spec
+     */
+    public static function jsonValue(array $spec, mixed $value): mixed
+    {
+        if (!is_array($value)) {
+            return $value;
+        }
+        switch ($spec[0]) {
+            case 'array':
+                return array_map(static fn (mixed $item): mixed => self::jsonValue(self::spec($spec[1]), $item), $value);
+            case 'map':
+                return $value === [] ? new \stdClass() : array_map(static fn (mixed $item): mixed => self::jsonValue(self::spec($spec[1]), $item), $value);
+            case 'model':
+                if ($value === []) {
+                    return new \stdClass();
+                }
+                $fields = Schemas::model(is_string($spec[1]) ? $spec[1] : '')['fields'] ?? [];
+                foreach ($value as $key => $item) {
+                    if (isset($fields[$key])) {
+                        $value[$key] = self::jsonValue($fields[$key]['type'], $item);
+                    }
+                }
+                return $value;
+            case 'union':
+                foreach (is_array($spec[1]) ? $spec[1] : [] as $variant) {
+                    $issues = [];
+                    self::type(self::spec($variant), $value, '', $issues);
+                    if ($issues === []) {
+                        return self::jsonValue(self::spec($variant), $value);
+                    }
+                }
+                return $value;
+            default:
+                return $value;
+        }
+    }
+
     private static function at(string $path): string
     {
         return $path === '' ? '(root)' : $path;

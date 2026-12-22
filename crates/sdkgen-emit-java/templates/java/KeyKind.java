@@ -76,6 +76,21 @@ public final class KeyKind {
         return key;
     }
 
+{% if access_tokens %}
+    /** The trimmed OAuth access token, after checking that it is present and not an API key. */
+    static String accessToken(String token, String client) {
+        if (token.isBlank()) {
+            throw new ValidationException(client + " arguments", List.of("accessToken is required"));
+        }
+        String value = token.strip();
+        if (detect(value) != null) {
+            throw new ValidationException(client + " arguments",
+                    List.of("accessToken is an API key: pass it to the builder as the key"));
+        }
+        return value;
+    }
+
+{% endif %}
     private static String mismatch(String client, String expected, String actual) {
         String example = EXAMPLES.getOrDefault(expected, "");
         if (actual == null) {

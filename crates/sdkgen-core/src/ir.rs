@@ -197,7 +197,7 @@ impl Method {
         format!("{} {}", self.http_method, self.path)
     }
 
-    /// Whether the request has a JSON body.
+    /// Whether the request has a JSON body made of fields: `{}` when none is given.
     pub fn has_body(&self) -> bool {
         !self.body_fields.is_empty() || self.empty_body
     }

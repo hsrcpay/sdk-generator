@@ -151,6 +151,35 @@ final class E2ETest extends TestCase
         self::assertSame(['amount' => 100, 'currency' => 'USD', 'description' => null], $request['body']);
     }
 
+    public function testSendsEmptyObjectsAsObjects(): void
+    {
+        self::queue(self::ok(self::charge('ch_1')), self::ok(['id' => 're_1', 'amount' => 5]));
+        $client = self::client();
+        $client->charges->create(['amount' => 100, 'currency' => Currency::USD, 'metadata' => []]);
+        $client->charges->refunds->create('ch_1');
+        $seen = json_decode((string) file_get_contents(self::mock() . '/__mock/seen'));
+        self::assertIsArray($seen);
+        self::assertIsObject($seen[0]);
+        self::assertIsObject($seen[1]);
+        self::assertSame('{"amount":100,"currency":"USD","metadata":{}}', json_encode($seen[0]->body ?? null));
+        self::assertSame('{}', json_encode($seen[1]->body ?? null));
+    }
+
+    public function testAccessTokenClientSendsTheToken(): void
+    {
+        self::queue(self::ok(self::charge('ch_1')));
+        AcmeClient::withAccessToken(' eyJhbGciOi.e30.c2ln ', ['base_url' => self::mock()])->charges->retrieve('ch_1');
+        self::assertSame('Bearer eyJhbGciOi.e30.c2ln', self::seen()[0]['headers']['authorization']);
+        foreach (['' => 'accessToken is required', 'sk_test_123' => 'accessToken is an API key'] as $token => $message) {
+            try {
+                AcmeClient::withAccessToken($token);
+                self::fail('Expected ValidationException');
+            } catch (ValidationException $error) {
+                self::assertStringContainsString($message, $error->getMessage());
+            }
+        }
+    }
+
     public function testRepeatsArrayQueryParamsAndLeavesOutFalseFlags(): void
     {
         $page = self::reply(200, ['data' => [], 'total' => 0, 'page' => 1, 'limit' => 10, 'pages' => 0]);

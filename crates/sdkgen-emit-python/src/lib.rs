@@ -744,7 +744,7 @@ impl<'a> Generator<'a> {
         if let Some(wrapper) = &method.body_wrapper {
             call.push(format!("body_wrapper={}", serde_json::to_string(wrapper).expect("string")));
         }
-        if method.empty_body {
+        if method.has_body() {
             call.push("empty_body=True".into());
         }
         if let Some(ty) = &method.body_type {
