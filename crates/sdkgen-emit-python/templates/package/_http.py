@@ -152,10 +152,8 @@ def prepare(
     body_part = {k: v for k, v in given.items() if k not in query}
     payload: Any = body
     if body is NOT_GIVEN:
-        if body_part:
+        if body_part or empty_body:
             payload = {body_wrapper: body_part} if body_wrapper else body_part
-        elif empty_body:
-            payload = {}
     return Request(method, path, query_part, payload, idempotent, retry, kind)
 
 
@@ -277,7 +275,7 @@ class _Transport:
     def backoff(self, attempt: int, retry_after: Optional[float]) -> float:
         if retry_after is not None:
             return retry_after
-        delay = self.retry_delay * (2**attempt) + random.random() * self.retry_delay
+        delay = self.retry_delay * (2.0**attempt) + random.random() * self.retry_delay
         return min(delay, _MAX_BACKOFF)
 
     def should_retry(self, response: httpx.Response, attempt: int, retries: int) -> Optional[float]:

@@ -55,8 +55,7 @@ final class Validator {
             return;
         }
         JsonNode fields = schema.get("fields");
-        for (Iterator<Map.Entry<String, JsonNode>> it = fields.fields(); it.hasNext();) {
-            Map.Entry<String, JsonNode> entry = it.next();
+        for (Map.Entry<String, JsonNode> entry : fields.properties()) {
             String key = entry.getKey();
             JsonNode field = entry.getValue();
             String here = join(path, key);
@@ -138,8 +137,7 @@ final class Validator {
                     issues.add(at(path) + ": expected an object");
                     return;
                 }
-                for (Iterator<Map.Entry<String, JsonNode>> it = value.fields(); it.hasNext();) {
-                    Map.Entry<String, JsonNode> entry = it.next();
+                for (Map.Entry<String, JsonNode> entry : value.properties()) {
                     type(spec.get(1), entry.getValue(), join(path, entry.getKey()), issues);
                 }
             }

@@ -32,7 +32,7 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /** Sends requests: headers, retries with backoff, idempotency keys and error decoding. */
 final class HttpTransport {
-    static final String VERSION = {{ version | tojson }};
+    static final String VERSION = {{ version | tojson }}; // x-release-please-version
     static final String DEFAULT_BASE_URL = {{ project.base_url | tojson }};
 {% if api_version.header %}
     static final String API_VERSION = {{ api_version.value | tojson }};
@@ -41,7 +41,7 @@ final class HttpTransport {
     static final int DEFAULT_MAX_RETRIES = {{ http.max_retries }};
     static final Duration DEFAULT_RETRY_DELAY = Duration.ofMillis({{ http.retry_delay_ms }});
     private static final Duration MAX_BACKOFF = Duration.ofMillis({{ http.max_backoff_ms }});
-    private static final String USER_AGENT = {{ (user_agent ~ "/" ~ version) | tojson }};
+    private static final String USER_AGENT = {{ (user_agent ~ "/") | tojson }} + VERSION;
     private static final Set<Integer> RETRYABLE_STATUS = Set.of({% for s in http.retry_statuses %}{% if not loop.first %}, {% endif %}{{ s }}{% endfor %});
     /** Methods that are safe to send twice. */
     private static final Set<String> SAFE_TO_REPEAT = Set.of("GET", "HEAD", "OPTIONS", "PUT", "DELETE");
@@ -261,7 +261,10 @@ final class HttpTransport {
         String query = encodeQuery(request.query);
         URI uri = URI.create(baseUrl + request.path + (query.isEmpty() ? "" : "?" + query));
         Map<String, String> all = new LinkedHashMap<>(headers);
-        all.put({{ auth.header | tojson }}, {{ auth_prefix | tojson }} + apiKey);
+        // An empty key sends no credential: endpoints that authenticate the call by its body.
+        if (!apiKey.isEmpty()) {
+            all.put({{ auth.header | tojson }}, {{ auth_prefix | tojson }} + apiKey);
+        }
         all.put("Accept", "application/json");
         all.put("User-Agent", USER_AGENT);
 {% if api_version.header %}
@@ -306,6 +309,10 @@ final class HttpTransport {
     private static String queryValue(Object value) {
         if (value == null || Boolean.FALSE.equals(value)) {
             return null;
+        }
+        // 5.0 is sent as 5: the API reads page and limit as whole numbers.
+        if (value instanceof Double number && number == Math.rint(number) && Math.abs(number) < 1e15) {
+            return Long.toString(number.longValue());
         }
         if (value instanceof Boolean || value instanceof Number || value instanceof String) {
             return value.toString();

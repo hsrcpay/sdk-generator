@@ -61,13 +61,13 @@ final class Request
             }
         }
         if (!$hasBody) {
-            if ($rest !== []) {
-                $body = $bodyWrapper !== null ? [$bodyWrapper => $rest] : $rest;
-                $hasBody = true;
-            } elseif ($emptyBody) {
-                $body = new \stdClass();
+            if ($rest !== [] || $emptyBody) {
+                $fields = $rest === [] ? new \stdClass() : ($model !== null ? Validator::jsonValue(['model', $model], $rest) : $rest);
+                $body = $bodyWrapper !== null ? [$bodyWrapper => $fields] : $fields;
                 $hasBody = true;
             }
+        } elseif ($bodyType !== null) {
+            $body = Validator::jsonValue($bodyType, $body);
         }
         return new self($method, $path, $query, $body, $hasBody, $idempotent, $retry);
     }

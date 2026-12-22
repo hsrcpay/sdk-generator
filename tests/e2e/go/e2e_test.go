@@ -210,6 +210,8 @@ func TestValidatesArgumentsBeforeSending(t *testing.T) {
 	expectValidation(t, err, "amount")
 	_, err = c.Charges.Create(ctx, &acme.CreateChargeParams{Amount: 1, Currency: "XXX"})
 	expectValidation(t, err, "currency")
+	_, err = c.Charges.Create(ctx, &acme.CreateChargeParams{Amount: 1, Currency: acme.CurrencyUsd, SplitWith: []string{}})
+	expectValidation(t, err, "split_with")
 	_, err = c.Charges.Create(ctx, nil)
 	expectValidation(t, err, "params")
 	_, err = c.Charges.Retrieve(ctx, "")

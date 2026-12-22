@@ -55,7 +55,9 @@ const OPTIONS: &[(&str, &str, &str)] = &[
     ("namespace", "<Prefix>", "Root namespace (PSR-4, `src/`)"),
     ("composer_name", "<slug>/<slug>-php", "Composer package name"),
     ("user_agent", "<slug>-php", "User-Agent product token"),
+    ("access_tokens", "false", "Server clients get `withAccessToken()`, for OAuth access tokens instead of an API key"),
     ("scaffold", "true", "Write README.md when missing"),
+    ("extra_templates", "[]", "More template paths (from the templates dir) to render into the output"),
 ];
 
 impl Emitter for PhpEmitter {
@@ -145,6 +147,8 @@ struct Generator<'a> {
     /// Models that refer to themselves (through any path); typed as `array<string, mixed>` because PHPStan
     /// rejects circular aliases.
     recursive: HashSet<String>,
+    /// Option `access_tokens`.
+    access_tokens: bool,
 }
 
 impl<'a> Generator<'a> {
@@ -161,6 +165,7 @@ impl<'a> Generator<'a> {
             namespace: ctx.option("namespace", default_namespace)?,
             prefix: pascal(&api.project.prefix),
             recursive: recursive_models(api),
+            access_tokens: ctx.option("access_tokens", false)?,
         })
     }
 
@@ -183,6 +188,10 @@ impl<'a> Generator<'a> {
                 }
                 _ => files.push(GeneratedFile::new(*path, text)),
             }
+        }
+        for extra in self.ctx.option::<Vec<String>>("extra_templates", Vec::new())? {
+            let text = limit_blank_lines(&self.ctx.templates.render(&extra, &context)?, 1);
+            files.push(GeneratedFile::new(extra, text));
         }
         for class in error_classes(self.api) {
             let name = exception_name(&class.name);
@@ -222,7 +231,16 @@ impl<'a> Generator<'a> {
     }
 
     fn version(&self) -> String {
-        self.ctx.target.version.clone().unwrap_or_else(|| "0.1.0".into())
+        self.ctx
+            .target
+            .version
+            .clone()
+            .or_else(|| {
+                let text = self.ctx.existing("src/Internal/HttpClient.php")?;
+                let line = text.lines().find(|l| l.contains(" const VERSION = "))?;
+                line.split('\'').nth(1).map(str::to_owned)
+            })
+            .unwrap_or_else(|| "0.1.0".into())
     }
 
     fn template_context(&self) -> Result<Value> {
@@ -282,6 +300,7 @@ impl<'a> Generator<'a> {
             "user_agent": self.ctx.option("user_agent", format!("{slug}-php"))?,
             "composer_name": self.ctx.option("composer_name", format!("{slug}/{slug}-php"))?,
             "version": self.version(),
+            "access_tokens": self.access_tokens,
             "client_class": api.clients.first().map(|c| self.client_class(c)).unwrap_or_else(|| format!("{}Client", self.prefix)),
         }))
     }
@@ -613,7 +632,7 @@ impl<'a> Generator<'a> {
         if let Some(w) = &method.body_wrapper {
             call.push(format!("bodyWrapper: {}", php_literal(&Value::String(w.clone()))));
         }
-        if method.empty_body {
+        if method.has_body() {
             call.push("emptyBody: true".into());
         }
         if let Some(ty) = &method.body_type {
@@ -724,16 +743,39 @@ impl<'a> Generator<'a> {
         out.push_str(&doc_block(&doc, "    "));
         let kind = client.key.as_ref().map(|k| format!("KeyKind::{}", php_const(k))).unwrap_or_else(|| "null".into());
         let param = if client.server_only { format!("?string ${option} = null") } else { format!("string ${option}") };
-        out.push_str(&format!(
-            "    public function __construct({param}, array $options = [])\n    {{\n        $key = KeyKind::resolve(${option}, {kind}, {}, {}, {});\n        $this->http = new HttpClient($key, $options);\n",
-            php_literal(&Value::String(class.clone())),
+        let class_literal = php_literal(&Value::String(class.clone()));
+        let mut key = format!(
+            "KeyKind::resolve(${option}, {kind}, {class_literal}, {}, {})",
             php_literal(&Value::String(option.clone())),
             client.server_only
+        );
+        let access_tokens = self.access_tokens && client.server_only;
+        if access_tokens {
+            key = format!(
+                "isset($options['access_token'])\n            ? KeyKind::accessToken($options['access_token'], {class_literal})\n            : {key}"
+            );
+        }
+        out.push_str(&format!(
+            "    public function __construct({param}, array $options = [])\n    {{\n        $key = {key};\n        $this->http = new HttpClient($key, $options);\n"
         ));
         for f in &fields {
             out.push_str(f);
         }
         out.push_str("    }\n");
+        if access_tokens {
+            out.push('\n');
+            out.push_str(&doc_block(
+                &[
+                    "A client that authenticates with an OAuth access token instead of an API key. Access tokens are short".into(),
+                    "lived: build a new client after a refresh.".into(),
+                    String::new(),
+                    "@param ClientOptions $options".into(),
+                    "@throws Exception\\ValidationException when the token is missing or is an API key".into(),
+                ],
+                "    ",
+            ));
+            out.push_str("    public static function withAccessToken(string $accessToken, array $options = []): self\n    {\n        return new self(null, ['access_token' => $accessToken] + $options);\n    }\n");
+        }
         if let Some(marker) = &api.auth.test_marker {
             out.push_str(&format!(
                 "\n    /** Whether the client works in the sandbox (its key contains `{marker}`). */\n    public function isTestMode(): bool\n    {{\n        return KeyKind::isTestKey($this->http->apiKey);\n    }}\n"

@@ -165,6 +165,25 @@ class E2ETest {
     }
 
     @Test
+    void sendsAnEmptyObjectWhenNoBodyFieldIsGiven() throws Exception {
+        queue(ok(Map.of("id", "re_1", "amount", 5)));
+        client().charges().refunds().create("ch_1");
+        assertEquals("{}", seen().get(0).get("body").toString());
+    }
+
+    @Test
+    void accessTokenClientSendsTheToken() throws Exception {
+        queue(ok(charge("ch_1")));
+        AcmeClient.withAccessToken(" eyJhbGciOi.e30.c2ln ").baseUrl(MOCK).build().charges().retrieve("ch_1");
+        assertEquals("Bearer eyJhbGciOi.e30.c2ln", seen().get(0).get("headers").get("authorization").asText());
+        Map.of("", "accessToken is required", "sk_test_123", "accessToken is an API key").forEach((token, message) -> {
+            ValidationException error =
+                    assertThrows(ValidationException.class, () -> AcmeClient.withAccessToken(token).build());
+            assertTrue(error.getMessage().contains(message), error.getMessage());
+        });
+    }
+
+    @Test
     void repeatsArrayQueryParamsAndLeavesOutFalseFlags() throws Exception {
         Map<String, Object> page = reply(200, Map.of("data", List.of(), "total", 0, "page", 1, "limit", 10, "pages", 0));
         queue(page, page);

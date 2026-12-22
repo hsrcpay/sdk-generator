@@ -5,7 +5,7 @@ package {{ package_name }}
 import "encoding/json"
 
 // Version of this SDK, sent in the `User-Agent` header.
-const Version = {{ version | tojson }}
+const Version = {{ version | tojson }} // x-release-please-version
 
 var userAgent = {{ user_agent | tojson }} + "/" + Version
 

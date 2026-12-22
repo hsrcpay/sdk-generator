@@ -29,7 +29,8 @@
             "currency": { "type": "string", "enum": ["USD", "EUR", "TRY"] },
             "description": { "type": ["string", "null"], "maxLength": 200 },
             "metadata": { "type": "object", "additionalProperties": { "type": "string" }, "default": {} },
-            "capture": { "type": "boolean", "default": true }
+            "capture": { "type": "boolean", "default": true },
+            "split_with": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
           } } } } },
         "responses": { "201": { "content": { "application/json": { "schema": {
           "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Charge" } } } } } } }
@@ -49,6 +50,15 @@
         "x-acme-retry": false,
         "responses": { "200": { "content": { "application/json": { "schema": {
           "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Charge" } } } } } } }
+      }
+    },
+    "/v1/charges/{id}/refunds": {
+      "post": {
+        "operationId": "createChargeRefund",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "properties": { "amount": { "type": "integer" } } } } } },
+        "responses": { "200": { "content": { "application/json": { "schema": {
+          "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Refund" } } } } } } }
       }
     },
     "/v1/charges/{id}/refunds/{refund_id}": {

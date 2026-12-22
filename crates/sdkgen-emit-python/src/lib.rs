@@ -230,7 +230,11 @@ impl<'a> Generator<'a> {
         files.push(GeneratedFile::new(format!("{root}/py.typed"), format!("{}\n", self.header)));
         files.push(GeneratedFile::new(
             format!("{root}/_version.py"),
-            format!("{}\n\nVERSION = {}\n", self.header, serde_json::to_string(&self.version())?),
+            format!(
+                "{}\n\nVERSION = {}  # x-release-please-version\n",
+                self.header,
+                serde_json::to_string(&self.version())?
+            ),
         ));
         files.push(GeneratedFile::new(format!("{root}/_schemas.py"), self.schemas_file()));
 
@@ -744,7 +748,7 @@ impl<'a> Generator<'a> {
         if let Some(wrapper) = &method.body_wrapper {
             call.push(format!("body_wrapper={}", serde_json::to_string(wrapper).expect("string")));
         }
-        if method.empty_body {
+        if method.has_body() {
             call.push("empty_body=True".into());
         }
         if let Some(ty) = &method.body_type {
