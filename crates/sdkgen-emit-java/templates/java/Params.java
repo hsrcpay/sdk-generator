@@ -24,8 +24,9 @@ public abstract class Params {
         return values;
     }
 
+    /** The names of the fields that were set, without their values: they can hold card numbers and secrets. */
     @Override
     public String toString() {
-        return getClass().getSimpleName() + values;
+        return getClass().getSimpleName() + values.keySet();
     }
 }

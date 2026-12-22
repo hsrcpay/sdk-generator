@@ -310,6 +310,10 @@ final class HttpTransport {
         if (value == null || Boolean.FALSE.equals(value)) {
             return null;
         }
+        // 5.0 is sent as 5: the API reads page and limit as whole numbers.
+        if (value instanceof Double number && number == Math.rint(number) && Math.abs(number) < 1e15) {
+            return Long.toString(number.longValue());
+        }
         if (value instanceof Boolean || value instanceof Number || value instanceof String) {
             return value.toString();
         }
