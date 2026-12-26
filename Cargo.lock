@@ -604,7 +604,7 @@ dependencies = [
 
 [[package]]
 name = "sdkgen-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -624,7 +624,7 @@ dependencies = [
 
 [[package]]
 name = "sdkgen-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "heck",
@@ -643,7 +643,7 @@ dependencies = [
 
 [[package]]
 name = "sdkgen-emit-go"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "indexmap",
@@ -653,7 +653,7 @@ dependencies = [
 
 [[package]]
 name = "sdkgen-emit-java"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "sdkgen-core",
@@ -662,7 +662,7 @@ dependencies = [
 
 [[package]]
 name = "sdkgen-emit-php"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "sdkgen-core",
@@ -671,7 +671,7 @@ dependencies = [
 
 [[package]]
 name = "sdkgen-emit-python"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "sdkgen-core",
@@ -680,7 +680,7 @@ dependencies = [
 
 [[package]]
 name = "sdkgen-emit-rust"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "indexmap",
@@ -690,7 +690,7 @@ dependencies = [
 
 [[package]]
 name = "sdkgen-emit-typescript"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "indexmap",
