@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/hsrcpay/sdk-generator/compare/v0.2.0...v0.2.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* send false query flags and check text patterns before sending ([66f9fb7](https://github.com/hsrcpay/sdk-generator/commit/66f9fb7a16bd25a26b9f9d421f39c3f201327652))
+
 ## [0.2.0](https://github.com/hsrcpay/sdk-generator/compare/v0.1.1...v0.2.0) (2026-12-22)
 
 
