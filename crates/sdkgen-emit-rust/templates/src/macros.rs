@@ -68,3 +68,16 @@ macro_rules! string_enum {
         }
     };
 }
+{% if has_patterns %}
+
+/// Adds an issue when `$value` does not match `$regex`. The issue never holds the value: it can be a card number.
+macro_rules! check_pattern {
+    ($issues:expr, $path:expr, $value:expr, $regex:literal, $pattern:literal) => {
+        static REGEX: ::std::sync::LazyLock<::regex_lite::Regex> =
+            ::std::sync::LazyLock::new(|| ::regex_lite::Regex::new($regex).expect("checked by the generator"));
+        if !REGEX.is_match($value) {
+            $issues.push(format!("{} must match {}", $path, $pattern));
+        }
+    };
+}
+{% endif %}

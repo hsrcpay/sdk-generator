@@ -190,8 +190,8 @@ export class HttpClient {
   private buildUrl(path: string, query?: Query): string {
     const url = new URL(path, this.config.baseUrl);
     for (const [key, value] of Object.entries(query ?? {})) {
-      // Flags default to off and the API reads any present value as true, so false is sent by leaving it out.
-      if (value === undefined || value === null || value === false) continue;
+      // Only absent values are left out: `false` is a filter of its own.
+      if (value === undefined || value === null) continue;
       if (Array.isArray(value)) {
         for (const entry of value) url.searchParams.append(key, String(entry));
       } else {

@@ -189,8 +189,21 @@ func pathFor(template string, names []string, values ...string) (string, error) 
 	return path, nil
 }
 
-// addQuery adds a query parameter. Unset values (nil, unset Nullable) are left out, and so are false flags: the API
-// reads any present flag as true. Slices repeat the parameter.
+// nestedIssues validates an object inside the arguments (a model or a union variant). label is its field path.
+func nestedIssues(label string, value any) []string {
+	v, ok := value.(interface{ validate() []string })
+	if rv := reflect.ValueOf(value); !ok || (rv.Kind() == reflect.Pointer && rv.IsNil()) {
+		return nil
+	}
+	issues := v.validate()
+	for i, issue := range issues {
+		issues[i] = label + "." + issue
+	}
+	return issues
+}
+
+// addQuery adds a query parameter. Only unset values (nil, unset Nullable) are left out: false is a filter of its
+// own. Slices repeat the parameter.
 func addQuery(q url.Values, key string, value any) {
 	v := reflect.ValueOf(value)
 	for v.IsValid() && (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface) {
@@ -215,9 +228,7 @@ func addQuery(q url.Values, key string, value any) {
 			addQuery(q, key, v.Index(i).Interface())
 		}
 	case reflect.Bool:
-		if v.Bool() {
-			q.Add(key, "true")
-		}
+		q.Add(key, strconv.FormatBool(v.Bool()))
 	case reflect.String:
 		q.Add(key, v.String())
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:

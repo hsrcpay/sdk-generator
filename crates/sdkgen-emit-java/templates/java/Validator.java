@@ -8,7 +8,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
 
 /**
  * Checks arguments against the API contract before anything is sent.
@@ -168,15 +167,8 @@ final class Validator {
             if (field.has("max_length") && length > field.get("max_length").asLong()) {
                 issues.add(path + ": must have at most " + field.get("max_length").asLong() + " characters");
             }
-            if (field.has("pattern")) {
-                String pattern = field.get("pattern").asText();
-                try {
-                    if (!Pattern.compile(pattern).matcher(text).find()) {
-                        issues.add(path + ": must match " + pattern);
-                    }
-                } catch (PatternSyntaxException ignored) {
-                    // A pattern Java cannot read is left to the API.
-                }
+            if (field.has("regex") && !Pattern.compile(field.get("regex").asText()).matcher(text).find()) {
+                issues.add(path + ": must match " + field.get("pattern").asText());
             }
         } else if (value.isNumber()) {
             double number = value.asDouble();

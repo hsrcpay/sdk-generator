@@ -111,12 +111,8 @@ def _constraints(field: Mapping[str, Any], value: Any, path: str, issues: List[s
             issues.append(f"{path}: must have at least {field['min_length']} characters")
         if "max_length" in field and len(value) > field["max_length"]:
             issues.append(f"{path}: must have at most {field['max_length']} characters")
-        if "pattern" in field:
-            try:
-                if re.search(field["pattern"], value) is None:
-                    issues.append(f"{path}: must match {field['pattern']}")
-            except re.error:
-                pass
+        if "regex" in field and re.search(field["regex"], value) is None:
+            issues.append(f"{path}: must match {field['pattern']}")
     elif isinstance(value, (int, float)) and not isinstance(value, bool):
         if "minimum" in field:
             low = field["minimum"]

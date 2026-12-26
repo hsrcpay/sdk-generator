@@ -171,14 +171,14 @@ class APIResponse(Generic[T]):
 
 def _query_value(value: Any) -> Optional[str]:
     if isinstance(value, bool):
-        return "true" if value else None
+        return "true" if value else "false"
     if value is None:
         return None
     return str(value)
 
 
 def _encode_query(query: Mapping[str, Any]) -> List[Tuple[str, str]]:
-    # Flags default to off and the API reads any present value as true, so false is sent by leaving it out.
+    # Only absent values are left out: `false` is a filter of its own.
     pairs: List[Tuple[str, str]] = []
     for key, value in query.items():
         values = value if isinstance(value, (list, tuple)) else [value]

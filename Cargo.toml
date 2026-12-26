@@ -27,6 +27,7 @@ clap_complete = "4.5"
 heck = "0.5"
 indexmap = { version = "2", features = ["serde"] }
 minijinja = { version = "2", features = ["loader", "json"] }
+regex-lite = "0.1"
 schemars = { version = "1", features = ["indexmap2"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

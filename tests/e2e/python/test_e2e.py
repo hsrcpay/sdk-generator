@@ -11,7 +11,7 @@ import hmac
 import json
 import os
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import httpx
 import pytest
@@ -97,14 +97,15 @@ def test_sends_an_empty_object_when_no_body_field_is_given() -> None:
     assert seen()[0]["body"] == {}
 
 
-def test_repeats_array_query_params_and_leaves_out_false_flags() -> None:
+def test_repeats_array_query_params_and_sends_false_flags() -> None:
     page = {"data": [], "total": 0, "page": 1, "limit": 10, "pages": 0}
     queue(reply(200, page), reply(200, page))
     client().charges.list(status=["succeeded", "failed"], include_deleted=False)
     client().charges.list(include_deleted=True, limit=10)
     first, second = seen()
     assert query(first, "status") == ["succeeded", "failed"]
-    assert query(first, "include_deleted") == []
+    assert query(first, "include_deleted") == ["false"]
+    assert query(first, "limit") == []
     assert query(second, "include_deleted") == ["true"]
     assert query(second, "limit") == ["10"]
 
@@ -117,6 +118,27 @@ def test_validates_arguments_before_sending() -> None:
     with pytest.raises(acme.ValidationError, match="charge_id"):
         client().charges.retrieve("")
     assert seen() == []
+
+
+def test_refuses_text_that_breaks_a_pattern_without_showing_it() -> None:
+    card = "4242424242424242"
+    calls: List[Tuple[str, Callable[[], Any]]] = [
+        ("bin", lambda: client().card_lookups.create(bin=card)),
+        ("bin", lambda: client().card_lookups.create(bin="123456\n")),
+        ("bin", lambda: client().card_lookups.create(bin="\u0661" * 6)),
+        ("expiry.month", lambda: client().card_lookups.create(bin="424242", expiry={"month": card})),
+        ("accepted shapes", lambda: client().payment_methods.create({"type": "card", "number": f"{card} x"})),
+    ]
+    for field, call in calls:
+        with pytest.raises(acme.ValidationError) as caught:
+            call()
+        assert field in str(caught.value)
+        assert card not in f"{caught.value} {caught.value!r}"
+    assert seen() == []
+
+    queue(ok({"brand": "visa"}))
+    client().card_lookups.create(bin="42424242", expiry={"month": "12"})
+    assert seen()[0]["body"] == {"bin": "42424242", "expiry": {"month": "12"}}
 
 
 def test_sends_a_union_body_as_is() -> None:

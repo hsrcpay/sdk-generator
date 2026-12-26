@@ -26,6 +26,8 @@ import com.acme.Webhook;
 import com.acme.WebhookSignatureException;
 import com.acme.models.Charge;
 import com.acme.models.ChargeStatus;
+import com.acme.models.CreateCardLookupParams;
+import com.acme.models.CreateCardLookupParamsExpiry;
 import com.acme.models.CreateChargeParams;
 import com.acme.models.CreatePaymentMethodParamsCard;
 import com.acme.models.Currency;
@@ -184,7 +186,7 @@ class E2ETest {
     }
 
     @Test
-    void repeatsArrayQueryParamsAndLeavesOutFalseFlags() throws Exception {
+    void repeatsArrayQueryParamsAndSendsFalseFlags() throws Exception {
         Map<String, Object> page = reply(200, Map.of("data", List.of(), "total", 0, "page", 1, "limit", 10, "pages", 0));
         queue(page, page);
         AcmeClient client = client();
@@ -193,7 +195,8 @@ class E2ETest {
         client.charges().list(ListChargesParams.builder().limit(10).includeDeleted(true).build());
         List<JsonNode> requests = seen();
         assertEquals(List.of("succeeded", "failed"), query(requests.get(0), "status"));
-        assertEquals(List.of(), query(requests.get(0), "include_deleted"));
+        assertEquals(List.of("false"), query(requests.get(0), "include_deleted"));
+        assertEquals(List.of(), query(requests.get(0), "limit"));
         assertEquals(List.of("true"), query(requests.get(1), "include_deleted"));
         assertEquals(List.of("10"), query(requests.get(1), "limit"));
     }
@@ -213,6 +216,29 @@ class E2ETest {
             assertEquals(ErrorKind.VALIDATION, ErrorKind.of(error));
         }
         assertEquals(List.of(), seen());
+    }
+
+    @Test
+    void refusesTextThatBreaksAPatternWithoutShowingIt() throws Exception {
+        AcmeClient client = client();
+        String card = "4242424242424242";
+        List<Map.Entry<String, Executable>> calls = List.of(
+                Map.entry("bin", () -> client.cardLookups().create(CreateCardLookupParams.builder().bin(card).build())),
+                Map.entry("bin", () -> client.cardLookups().create(CreateCardLookupParams.builder().bin("123456\n").build())),
+                Map.entry("expiry.month", () -> client.cardLookups().create(CreateCardLookupParams.builder().bin("424242")
+                        .expiry(CreateCardLookupParamsExpiry.builder().month(card).build()).build())),
+                Map.entry("accepted shapes", () -> client.paymentMethods().create(CreatePaymentMethodParamsCard.builder().number(card + " x").build())));
+        for (Map.Entry<String, Executable> entry : calls) {
+            ValidationException error = assertThrows(ValidationException.class, entry.getValue(), entry.getKey());
+            assertTrue(error.getMessage().contains(entry.getKey()), error.getMessage());
+            assertFalse(error.toString().contains(card), error.toString());
+        }
+        assertEquals(List.of(), seen());
+
+        queue(ok(Map.of("brand", "visa")));
+        client.cardLookups().create(CreateCardLookupParams.builder().bin("42424242")
+                .expiry(CreateCardLookupParamsExpiry.builder().month("12").build()).build());
+        assertEquals("{\"bin\":\"42424242\",\"expiry\":{\"month\":\"12\"}}", seen().get(0).get("body").toString());
     }
 
     @Test

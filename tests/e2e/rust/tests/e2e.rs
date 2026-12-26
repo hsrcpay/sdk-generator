@@ -4,6 +4,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use acme::card_lookups::{CreateCardLookupParams, CreateCardLookupParamsExpiry};
 use acme::charges::{ChargeStatus, CreateChargeParams, ListChargesParams};
 use acme::payment_methods::{CreatePaymentMethodParams, CreatePaymentMethodParamsCard};
 use acme::{API_VERSION, Client, Currency, ErrorKind, codes, webhooks};
@@ -203,7 +204,7 @@ async fn splits_query_and_body_fields_and_sends_explicit_nulls() {
 }
 
 #[tokio::test]
-async fn repeats_array_query_params_and_leaves_out_false_flags() {
+async fn repeats_array_query_params_and_sends_false_flags() {
     let page = json!({ "data": [], "total": 0, "page": 1, "limit": 10, "pages": 0 });
     let server = Server::start(vec![status(200, page.clone()), status(200, page)]).await;
     let client = server.client();
@@ -212,7 +213,8 @@ async fn repeats_array_query_params_and_leaves_out_false_flags() {
     client.charges().list(ListChargesParams::new().include_deleted(true).limit(10)).await.unwrap();
     let seen = server.seen();
     assert_eq!(seen[0].query("status"), ["succeeded", "failed"]);
-    assert!(seen[0].query("include_deleted").is_empty());
+    assert_eq!(seen[0].query("include_deleted"), ["false"]);
+    assert!(seen[0].query("limit").is_empty());
     assert_eq!(seen[1].query("include_deleted"), ["true"]);
     assert_eq!(seen[1].query("limit"), ["10"]);
 }
@@ -224,6 +226,31 @@ async fn serializes_a_discriminated_union_body() {
     let body = CreatePaymentMethodParams::Card(CreatePaymentMethodParamsCard::new("4242"));
     server.client().payment_methods().create(body).await.unwrap();
     assert_eq!(server.seen()[0].body, Some(json!({ "type": "card", "number": "4242" })));
+}
+
+#[tokio::test]
+async fn refuses_text_that_breaks_a_pattern_without_showing_it() {
+    let server = Server::start(vec![ok(json!({ "brand": "visa" }))]).await;
+    let client = server.client();
+    let card = "4242424242424242";
+    let nested = CreateCardLookupParams::new("424242").expiry(CreateCardLookupParamsExpiry::new(card));
+    let number = CreatePaymentMethodParamsCard::new(format!("{card} x"));
+    let errors = [
+        ("bin", client.card_lookups().create(CreateCardLookupParams::new(card)).await.unwrap_err()),
+        ("bin", client.card_lookups().create(CreateCardLookupParams::new("123456\n")).await.unwrap_err()),
+        ("expiry.month", client.card_lookups().create(nested).await.unwrap_err()),
+        ("number", client.payment_methods().create(CreatePaymentMethodParams::Card(number)).await.unwrap_err()),
+    ];
+    for (field, error) in errors {
+        assert_eq!(error.kind(), ErrorKind::Validation);
+        assert!(error.to_string().contains(field), "{error}");
+        assert!(!format!("{error} {error:?}").contains(card), "{error:?}");
+    }
+    assert!(server.seen().is_empty());
+
+    let params = CreateCardLookupParams::new("42424242").expiry(CreateCardLookupParamsExpiry::new("12"));
+    client.card_lookups().create(params).await.unwrap();
+    assert_eq!(server.seen()[0].body, Some(json!({ "bin": "42424242", "expiry": { "month": "12" } })));
 }
 
 #[test]

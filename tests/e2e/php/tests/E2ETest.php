@@ -180,7 +180,7 @@ final class E2ETest extends TestCase
         }
     }
 
-    public function testRepeatsArrayQueryParamsAndLeavesOutFalseFlags(): void
+    public function testRepeatsArrayQueryParamsAndSendsFalseFlags(): void
     {
         $page = self::reply(200, ['data' => [], 'total' => 0, 'page' => 1, 'limit' => 10, 'pages' => 0]);
         self::queue($page, $page);
@@ -189,7 +189,8 @@ final class E2ETest extends TestCase
         $client->charges->list(['limit' => 10, 'include_deleted' => true]);
         [$first, $second] = self::seen();
         self::assertSame(['succeeded', 'failed'], self::query($first, 'status'));
-        self::assertSame([], self::query($first, 'include_deleted'));
+        self::assertSame(['false'], self::query($first, 'include_deleted'));
+        self::assertSame([], self::query($first, 'limit'));
         self::assertSame(['true'], self::query($second, 'include_deleted'));
         self::assertSame(['10'], self::query($second, 'limit'));
     }
@@ -213,6 +214,33 @@ final class E2ETest extends TestCase
             }
         }
         self::assertSame([], self::seen());
+    }
+
+    public function testRefusesTextThatBreaksAPatternWithoutShowingIt(): void
+    {
+        $client = self::client();
+        $card = '4242424242424242';
+        $calls = [
+            ['bin', fn () => $client->cardLookups->create(['bin' => $card])],
+            ['bin', fn () => $client->cardLookups->create(['bin' => "123456\n"])],
+            ['bin', fn () => $client->cardLookups->create(['bin' => "\xff"])],
+            ['expiry.month', fn () => $client->cardLookups->create(['bin' => '424242', 'expiry' => ['month' => $card]])],
+            ['accepted shapes', fn () => $client->paymentMethods->create(['type' => 'card', 'number' => "{$card} x"])],
+        ];
+        foreach ($calls as [$field, $call]) {
+            try {
+                $call();
+                self::fail("no exception for {$field}");
+            } catch (ValidationException $error) {
+                self::assertStringContainsString($field, $error->getMessage());
+                self::assertStringNotContainsString($card, $error->getMessage());
+            }
+        }
+        self::assertSame([], self::seen());
+
+        self::queue(self::ok(['brand' => 'visa']));
+        $client->cardLookups->create(['bin' => '42424242', 'expiry' => ['month' => '12']]);
+        self::assertSame(['bin' => '42424242', 'expiry' => ['month' => '12']], self::seen()[0]['body']);
     }
 
     public function testSendsAUnionBodyAsIs(): void

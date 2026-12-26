@@ -71,15 +71,38 @@ describe("requests", () => {
     expect(seen[0]!.headers.get("user-agent")).toStartWith("acme-node/");
   });
 
-  test("splits query and body fields, sends arrays and leaves false flags out", async () => {
+  test("splits query and body fields, sends arrays and false flags", async () => {
     replies.push(ok(charge("ch_1"), 201), { body: { data: [], total: 0, page: 1, limit: 10, pages: 0 } });
     await client().charges.create({ account_id: "acc_1", amount: 100, currency: "USD", description: null });
     expect(seen[0]!.search.get("account_id")).toBe("acc_1");
     expect(seen[0]!.body).toEqual({ amount: 100, currency: "USD", description: null });
 
-    await client().charges.list({ status: ["pending", "failed"], include_deleted: false });
+    await client().charges.list({ status: ["pending", "failed"], include_deleted: false, guest: "false" });
     expect(seen[1]!.search.getAll("status")).toEqual(["pending", "failed"]);
-    expect(seen[1]!.search.has("include_deleted")).toBe(false);
+    expect(seen[1]!.search.getAll("include_deleted")).toEqual(["false"]);
+    expect(seen[1]!.search.getAll("guest")).toEqual(["false"]);
+    expect(seen[1]!.search.has("limit")).toBe(false);
+  });
+
+  test("refuses text that breaks a pattern, without showing it", async () => {
+    const card = "4242424242424242";
+    const calls: [string, () => unknown][] = [
+      ["bin", () => client().cardLookups.create({ bin: card })],
+      ["bin", () => client().cardLookups.create({ bin: "123456\n" })],
+      ["expiry.month", () => client().cardLookups.create({ bin: "424242", expiry: { month: card } })],
+      ["number", () => client().paymentMethods.create({ type: "card", number: `${card} x` })],
+    ];
+    for (const [field, call] of calls) {
+      const error = await Promise.resolve().then(call).then(() => undefined, (e: unknown) => e);
+      expect(error).toBeInstanceOf(AcmeValidationError);
+      expect(String(error)).toContain(field);
+      expect(Bun.inspect(error)).not.toContain(card);
+    }
+    expect(seen).toHaveLength(0);
+
+    replies.push(ok({ brand: "visa" }));
+    await client().cardLookups.create({ bin: "42424242", expiry: { month: "12" } });
+    expect(seen[0]!.body).toEqual({ bin: "42424242", expiry: { month: "12" } });
   });
 
   test("validates params before sending", async () => {

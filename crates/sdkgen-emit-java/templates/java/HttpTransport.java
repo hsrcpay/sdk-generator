@@ -288,10 +288,7 @@ final class HttpTransport {
         return builder.build();
     }
 
-    /**
-     * Flags default to off and the API reads any present value as true, so false is sent by leaving it out.
-     * Collections repeat the parameter.
-     */
+    /** Only null is left out: false is a filter of its own. Collections repeat the parameter. */
     private static String encodeQuery(Map<String, Object> query) {
         List<String> pairs = new ArrayList<>();
         query.forEach((key, value) -> {
@@ -307,7 +304,7 @@ final class HttpTransport {
     }
 
     private static String queryValue(Object value) {
-        if (value == null || Boolean.FALSE.equals(value)) {
+        if (value == null) {
             return null;
         }
         // 5.0 is sent as 5: the API reads page and limit as whole numbers.

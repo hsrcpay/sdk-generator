@@ -186,7 +186,7 @@ func TestSplitsQueryAndBodyFieldsAndSendsExplicitNulls(t *testing.T) {
 	equal(t, string(body), `{"amount":100,"currency":"USD","description":null}`)
 }
 
-func TestRepeatsArrayQueryParamsAndLeavesOutFalseFlags(t *testing.T) {
+func TestRepeatsArrayQueryParamsAndSendsFalseFlags(t *testing.T) {
 	c := client(t)
 	page := status(200, map[string]any{"data": []any{}, "total": 0, "page": 1, "limit": 10, "pages": 0})
 	queue(t, page, page)
@@ -199,7 +199,8 @@ func TestRepeatsArrayQueryParamsAndLeavesOutFalseFlags(t *testing.T) {
 	}
 	requests := seen(t)
 	equalSlices(t, requests[0].query("status"), []string{"succeeded", "failed"})
-	equalSlices(t, requests[0].query("include_deleted"), []string{})
+	equalSlices(t, requests[0].query("include_deleted"), []string{"false"})
+	equalSlices(t, requests[0].query("limit"), []string{})
 	equalSlices(t, requests[1].query("include_deleted"), []string{"true"})
 	equalSlices(t, requests[1].query("limit"), []string{"10"})
 }
@@ -220,6 +221,36 @@ func TestValidatesArgumentsBeforeSending(t *testing.T) {
 	expectValidation(t, err, "limit")
 	equal(t, acme.KindOf(err), acme.ErrorKindValidation)
 	equal(t, len(seen(t)), 0)
+}
+
+func TestRefusesTextThatBreaksAPatternWithoutShowingIt(t *testing.T) {
+	c := client(t)
+	card := "4242424242424242"
+	refused := func(field string, err error) {
+		t.Helper()
+		expectValidation(t, err, field)
+		if strings.Contains(fmt.Sprintf("%v %+v", err, err), card) {
+			t.Fatalf("the error shows the value: %v", err)
+		}
+	}
+	_, err := c.CardLookups.Create(ctx, &acme.CreateCardLookupParams{Bin: card})
+	refused("bin", err)
+	_, err = c.CardLookups.Create(ctx, &acme.CreateCardLookupParams{Bin: "123456\n"})
+	refused("bin", err)
+	_, err = c.CardLookups.Create(ctx, &acme.CreateCardLookupParams{Bin: "424242", Expiry: &acme.CreateCardLookupParamsExpiry{Month: card}})
+	refused("expiry.month", err)
+	_, err = c.PaymentMethods.Create(ctx, acme.CreatePaymentMethodParamsCard{Number: card + " x"})
+	refused("number", err)
+	_, err = c.PaymentMethods.Create(ctx, &acme.CreatePaymentMethodParamsCard{Number: card + " x"})
+	refused("number", err)
+	equal(t, len(seen(t)), 0)
+
+	queue(t, ok(map[string]any{"brand": "visa"}))
+	if _, err := c.CardLookups.Create(ctx, &acme.CreateCardLookupParams{Bin: "42424242", Expiry: &acme.CreateCardLookupParamsExpiry{Month: "12"}}); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(seen(t)[0].Body)
+	equal(t, string(body), `{"bin":"42424242","expiry":{"month":"12"}}`)
 }
 
 func TestSendsAUnionBodyWithItsTag(t *testing.T) {

@@ -13,12 +13,13 @@
 //! src/main/java/<pkg>/... (templates)              HTTP runtime, pages, keys, webhooks, exceptions
 //! ```
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use anyhow::Result;
 use sdkgen_core::emit::GENERATED_MARKER;
 use sdkgen_core::ir::{Api, Client, EnumDef, Method, Model, Resource, Response, Role, TypeRef};
 use sdkgen_core::naming::{camel, pascal, sanitize, shouty};
+use sdkgen_core::pattern::{Dialect, request_patterns};
 use sdkgen_core::support::{error_classes, field_spec, input_spec, limit_blank_lines, union_tags};
 use sdkgen_core::{EmitContext, Emitter, GeneratedFile};
 use serde_json::{Value, json};
@@ -260,6 +261,8 @@ struct Generator<'a> {
     tags: HashSet<(String, String)>,
     /// Option `access_tokens`.
     access_tokens: bool,
+    /// Request patterns as Java reads them.
+    patterns: BTreeMap<String, String>,
 }
 
 /// How a TypeRef is written in Java, and how its Jackson type is built at run time.
@@ -284,6 +287,7 @@ impl<'a> Generator<'a> {
             prefix: pascal(&api.project.prefix),
             tags: union_tags(api),
             access_tokens: ctx.option("access_tokens", false)?,
+            patterns: request_patterns(api, Dialect::Java)?,
         })
     }
 
@@ -730,7 +734,7 @@ impl<'a> Generator<'a> {
         let mut models = serde_json::Map::new();
         for model in self.api.models.values().filter(|m| m.role == Role::Input) {
             let fields: serde_json::Map<String, Value> =
-                model.fields.iter().map(|f| (f.name.clone(), field_spec(self.api, f))).collect();
+                model.fields.iter().map(|f| (f.name.clone(), field_spec(self.api, f, &self.patterns))).collect();
             models.insert(model.name.clone(), json!({ "open": model.open, "fields": fields }));
         }
         let text = Value::Object(models).to_string();

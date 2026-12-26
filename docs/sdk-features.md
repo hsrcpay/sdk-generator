@@ -3,7 +3,7 @@
 Every emitter produces the same feature set, written the way each language expects. Everything below is covered by
 `tests/e2e`: each generated SDK is type-checked (tsc, clippy, mypy `--strict`, `go vet` + `gofmt`, PHPStan level max,
 javac `-Xlint:all` with no warnings) and tested against the local mock server `tests/e2e/mock/server.py`
-(TypeScript 21, Rust 21, Python 24, Go 23, PHP 24, Java 24 tests). `crates/sdkgen-cli/tests/emitters.rs` checks that
+(TypeScript 22, Rust 22, Python 25, Go 24, PHP 25, Java 25 tests). `crates/sdkgen-cli/tests/emitters.rs` checks that
 every emitter is deterministic and exposes the expected public surface.
 
 | Feature | TypeScript | Rust |
@@ -13,6 +13,8 @@ every emitter is deterministic and exposes the expected public surface.
 | Wrong key kind | Error before any request (`pk_` given to the secret client) | `Error::Validation` from `build()` |
 | Secret key in a browser | Refused unless `dangerouslyAllowBrowser: true` | n/a |
 | Typed params | Validated with zod before sending | Builder structs: `CreateChargeParams::new(500, Currency::Usd).capture(false)` |
+| Text `pattern` rules | Checked before sending; the error names the field and the pattern, never the value | same, with `regex-lite` |
+| Query flags | `false` is sent as `false`; only absent values are left out | same |
 | Typed responses | zod-parsed, unknown keys kept | serde structs, `#[non_exhaustive]`, unknown enum values become `Unknown` |
 | Explicit `null` | `description: null` | `.description(None)` sends `null`; unset fields are left out |
 | Unions | `z.discriminatedUnion` | `enum` with `#[serde(tag = "...")]` |
@@ -39,6 +41,7 @@ every emitter is deterministic and exposes the expected public surface.
 | Wrong key kind | `ValidationError` from the constructor | error from `NewClient` | `ValidationException` from the constructor | `ValidationException` from `build()` |
 | OAuth access token instead of a key | n/a | n/a | `AcmeClient::withAccessToken($token, $options)` with `access_tokens: true` | `AcmeClient.withAccessToken(token).build()` with `access_tokens: true` |
 | Typed params | keyword arguments, validated before sending | structs with pointers for optional fields (`Ptr(v)`), `validate()` before sending | PHPStan array shapes, validated before sending | builders, validated before sending |
+| Text `pattern` rules, query flags | same as TypeScript | same | same | same |
 | Typed responses | `TypedDict`, unknown keys kept | structs, unknown enum values kept as strings | PHPStan array shapes | records, unknown enum values kept |
 | Explicit `null` | `description=None` | `Null[T]()` where the field is nullable | `'description' => null` | `.description(null)` |
 | Unions | `TypedDict` per variant | interface implemented by each variant | array shapes per variant | interface implemented by each variant, `JsonNode` without a discriminator |
@@ -77,3 +80,8 @@ publishable clients, retry statuses, 30 s timeout, 2 retries and the 8 s backoff
 - Java keeps response unions that have no discriminator as `JsonNode`.
 - Java's `HttpClient` repeats a dropped GET once by itself, before the SDK's own retries.
 - Go enum constants follow Go casing (`CurrencyUsd`, not `CurrencyUSD`).
+- A `pattern` is rewritten for the regular expression engine of each target (`sdkgen_core::pattern`). Generation fails
+  and names the field when a target cannot express it, for example lookahead in Go and Rust.
+- Patterns of path parameters, list items, map values and `anyOf` texts are not checked by any SDK.
+- Rust checks patterns only: lengths, ranges and item counts are left to the API.
+- A project template of the Rust `Cargo.toml` needs the `regex-lite` dependency when requests have patterns.

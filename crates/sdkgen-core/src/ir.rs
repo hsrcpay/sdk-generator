@@ -431,6 +431,15 @@ impl Api {
 }
 
 impl TypeRef {
+    /// Free text, also as a shared type (`Instant`, `Id`): the types a `pattern` applies to.
+    pub fn is_text(&self) -> bool {
+        match self {
+            Self::String { .. } => true,
+            Self::Shared { name } => matches!(name.as_str(), "Instant" | "Id"),
+            _ => false,
+        }
+    }
+
     /// Named types this type refers to (models and enums), recursively through arrays, maps and unions.
     pub fn named(&self) -> Vec<&str> {
         match self {

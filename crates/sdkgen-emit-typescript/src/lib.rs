@@ -20,6 +20,7 @@ use sdkgen_core::builder::SHARED_MODULE;
 use sdkgen_core::emit::GENERATED_MARKER;
 use sdkgen_core::ir::{Api, Client, Method, Resource, Response, Role};
 use sdkgen_core::naming::{camel, kebab, shouty};
+use sdkgen_core::pattern::{Dialect, request_patterns};
 use sdkgen_core::{EmitContext, Emitter, GeneratedFile};
 use serde_json::{Value, json};
 
@@ -101,6 +102,7 @@ impl<'a> Generator<'a> {
     }
 
     fn run(&self) -> Result<Vec<GeneratedFile>> {
+        request_patterns(self.api, Dialect::EcmaScript)?;
         let mut files = Vec::new();
         let context = self.template_context()?;
         for (path, _) in TEMPLATES.iter().filter(|(p, _)| p.starts_with("src/")) {

@@ -69,6 +69,22 @@ fn every_emitter_is_deterministic_and_marks_its_files() {
 }
 
 #[test]
+fn a_pattern_the_target_cannot_express_stops_the_generation() {
+    let (mut api, loaded) = fixture();
+    let params = api.models.get_mut("CreateCardLookupParams").expect("params model");
+    let bin = params.fields.iter_mut().find(|f| f.name == "bin").expect("bin");
+    bin.constraints.pattern = Some("^(?!0)\\d+$".into());
+    for target in ["go", "rust"] {
+        let error = emit_target(&api, &loaded, &registry(), target, "0.0.0-test").expect_err("generation fails");
+        let message = format!("{error:#}");
+        assert!(message.contains("CreateCardLookupParams.bin") && message.contains("lookahead"), "{message}");
+    }
+    for target in ["typescript", "python", "php", "java"] {
+        emit_target(&api, &loaded, &registry(), target, "0.0.0-test").expect("target emits");
+    }
+}
+
+#[test]
 fn python_surface() {
     let files = emit("python");
     let charges = file(&files, "src/acme/resources/charges.py");

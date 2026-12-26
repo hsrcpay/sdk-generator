@@ -23,6 +23,8 @@ struct UnionDef {
     output: bool,
     /// (variant name, rust type, tag value)
     variants: Vec<(String, String, Option<String>)>,
+    /// Names of the variants that have patterns to check.
+    checked: HashSet<String>,
 }
 
 impl Unions {
@@ -188,8 +190,10 @@ impl<'g> TypeWriter<'g> {
                 discriminator: discriminator.map(str::to_owned),
                 output: role == Role::Output,
                 variants: Vec::new(),
+                checked: HashSet::new(),
             },
         );
+        let mut checked = HashSet::new();
         let mut rendered = Vec::new();
         let mut taken = BTreeSet::new();
         for variant in variants {
@@ -218,10 +222,49 @@ impl<'g> TypeWriter<'g> {
                 variant_name.push('2');
             }
             let rust = self.rust_type(variant, &format!("{name}{variant_name}"), role);
+            if matches!(variant, TypeRef::Model { name } if self.g.checked.contains(name)) {
+                checked.insert(variant_name.clone());
+            }
             rendered.push((variant_name, rust, tag));
         }
-        self.g.unions.borrow_mut().defs.get_mut(&name).expect("reserved").variants = rendered;
+        let mut unions = self.g.unions.borrow_mut();
+        let def = unions.defs.get_mut(&name).expect("reserved");
+        def.variants = rendered;
+        def.checked = checked;
         name
+    }
+
+    /// Statements that check the patterns of `value` (a reference to a value of type `ty`), or an empty string.
+    /// `label` is the field path as it stands inside a format string.
+    pub fn pattern_checks(&self, ty: &TypeRef, pattern: Option<&String>, label: &str) -> String {
+        match ty {
+            _ if ty.is_text() => pattern.map_or_else(String::new, |pattern| {
+                let regex = &self.g.patterns[pattern];
+                format!("check_pattern!(issues, format!(\"{label}\"), value, {regex:?}, {pattern:?});")
+            }),
+            TypeRef::Model { name } if self.g.checked.contains(name) => {
+                format!("value.check_patterns(&format!(\"{label}.\"), issues);")
+            }
+            TypeRef::Union { variants, .. }
+                if variants.iter().any(|v| matches!(v, TypeRef::Model { name } if self.g.checked.contains(name))) =>
+            {
+                format!("value.check_patterns(&format!(\"{label}.\"), issues);")
+            }
+            TypeRef::Array { items } => {
+                // Every nested list needs an index of its own.
+                let index = format!("index{}", label.matches("[{index").count());
+                let inner = self.pattern_checks(items, None, &format!("{label}[{{{index}}}]"));
+                if inner.is_empty() {
+                    return inner;
+                }
+                format!("for ({index}, value) in value.iter().enumerate() {{ {inner} }}")
+            }
+            TypeRef::Map { values } => {
+                let inner = self.pattern_checks(values, None, &format!("{label}.*"));
+                if inner.is_empty() { inner } else { format!("for value in value.values() {{ {inner} }}") }
+            }
+            _ => String::new(),
+        }
     }
 
     /// Renders the unions of this module that are not rendered yet.
@@ -280,6 +323,30 @@ impl<'g> TypeWriter<'g> {
                     }
                 }
                 out.push_str("}\n");
+                if !def.output && !def.checked.is_empty() {
+                    out.push_str(&format!(
+                        "\nimpl {name} {{\n    /// Adds an issue for every pattern a field breaks.\n    pub(crate) fn check_patterns(&self, path: &str, issues: &mut Vec<String>) {{\n"
+                    ));
+                    let variants: Vec<&String> =
+                        def.variants.iter().map(|(v, _, _)| v).filter(|v| def.checked.contains(*v)).collect();
+                    if let ([variant], true) = (variants.as_slice(), def.variants.len() > 1) {
+                        out.push_str(&format!(
+                            "        if let Self::{variant}(value) = self {{\n            value.check_patterns(path, issues);\n        }}\n"
+                        ));
+                    } else {
+                        out.push_str("        match self {\n");
+                        for variant in &variants {
+                            out.push_str(&format!(
+                                "            Self::{variant}(value) => value.check_patterns(path, issues),\n"
+                            ));
+                        }
+                        if variants.len() < def.variants.len() {
+                            out.push_str("            _ => {}\n");
+                        }
+                        out.push_str("        }\n");
+                    }
+                    out.push_str("    }\n}\n");
+                }
             }
         }
     }
@@ -477,7 +544,35 @@ impl<'g> TypeWriter<'g> {
         }
         out.push_str("    }\n");
         out.push_str(&setters);
+        if self.g.checked.contains(&model.name) {
+            out.push_str(&self.check_patterns(&fields));
+        }
         out.push_str("}\n");
+        out
+    }
+
+    /// The method that checks the patterns of an input model and of the models it holds.
+    fn check_patterns(&self, fields: &[(&Field, String, String)]) -> String {
+        let mut out = String::from(
+            "\n    /// Adds an issue for every pattern a field breaks. `path` leads to this object: `\"\"` or `\"address.\"`.\n    pub(crate) fn check_patterns(&self, path: &str, issues: &mut Vec<String>) {\n",
+        );
+        for (field, ident, _) in fields {
+            let label = format!("{{path}}{}", field.name.replace('{', "{{").replace('}', "}}"));
+            let checks = self.pattern_checks(&field.ty, field.constraints.pattern.as_ref(), &label);
+            if checks.is_empty() {
+                continue;
+            }
+            let binding = match (field.required, field.nullable) {
+                (true, false) => {
+                    out.push_str(&format!("        {{ let value = &self.{ident}; {checks} }}\n"));
+                    continue;
+                }
+                (false, true) => "Some(Some(value))",
+                _ => "Some(value)",
+            };
+            out.push_str(&format!("        if let {binding} = &self.{ident} {{ {checks} }}\n"));
+        }
+        out.push_str("    }\n");
         out
     }
 }

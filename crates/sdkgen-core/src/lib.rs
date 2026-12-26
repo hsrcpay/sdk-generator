@@ -13,6 +13,7 @@ pub mod emit;
 pub mod ir;
 pub mod loader;
 pub mod naming;
+pub mod pattern;
 pub mod run;
 pub mod spec;
 pub mod support;

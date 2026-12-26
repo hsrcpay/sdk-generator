@@ -1,6 +1,6 @@
 //! Helpers shared by the built-in emitters: union names, union tags, error class order, redacted fields, test data.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde_json::{Value, json};
 
@@ -36,8 +36,27 @@ pub fn input_spec(api: &Api, ty: &TypeRef) -> Value {
     }
 }
 
-/// The checks of one input field: `{"type": spec, "required"?, "nullable"?, ...constraints}`.
-pub fn field_spec(api: &Api, field: &Field) -> Value {
+/// Input models with a rule to check, in one of their own fields (`rule`) or in a model they hold.
+pub fn models_with_rules(api: &Api, rule: impl Fn(&Field) -> bool) -> HashSet<String> {
+    let mut out: HashSet<String> = HashSet::new();
+    loop {
+        let found: Vec<String> = api
+            .models
+            .values()
+            .filter(|m| m.role == Role::Input && !out.contains(&m.name))
+            .filter(|m| m.fields.iter().any(|f| rule(f) || f.ty.named().iter().any(|n| out.contains(*n))))
+            .map(|m| m.name.clone())
+            .collect();
+        if found.is_empty() {
+            return out;
+        }
+        out.extend(found);
+    }
+}
+
+/// The checks of one input field: `{"type": spec, "required"?, "nullable"?, ...constraints}`. A `pattern` comes with
+/// `regex`, its translation for the target (`patterns`, from [`crate::pattern::request_patterns`]).
+pub fn field_spec(api: &Api, field: &Field, patterns: &BTreeMap<String, String>) -> Value {
     let mut spec = serde_json::Map::new();
     spec.insert("type".into(), input_spec(api, &field.ty));
     if field.required {
@@ -48,6 +67,9 @@ pub fn field_spec(api: &Api, field: &Field) -> Value {
     }
     if let Value::Object(constraints) = serde_json::to_value(&field.constraints).expect("constraints serialize") {
         spec.extend(constraints);
+    }
+    if let Some(pattern) = &field.constraints.pattern {
+        spec.insert("regex".into(), json!(patterns[pattern]));
     }
     Value::Object(spec)
 }

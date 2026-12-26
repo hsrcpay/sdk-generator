@@ -11,7 +11,7 @@
 //! ```
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use anyhow::{Context, Result};
 use indexmap::IndexMap;
@@ -21,7 +21,10 @@ use sdkgen_core::ir::{
     Api, Client, Constraints, EnumDef, Field, Location, Method, Model, Resource, Response, Role, TypeRef,
 };
 use sdkgen_core::naming::{camel, pascal, sanitize, snake};
-use sdkgen_core::support::{collapse_blank_lines, error_classes, union_name, union_tags, variant_tag};
+use sdkgen_core::pattern::{Dialect, request_patterns};
+use sdkgen_core::support::{
+    collapse_blank_lines, error_classes, models_with_rules, union_name, union_tags, variant_tag,
+};
 use sdkgen_core::{EmitContext, Emitter, GeneratedFile};
 use serde_json::{Value, json};
 
@@ -228,9 +231,28 @@ struct Generator<'a> {
     header: String,
     package_name: String,
     module_path: String,
-    tags: std::collections::HashSet<(String, String)>,
+    tags: HashSet<(String, String)>,
     unions: RefCell<IndexMap<String, UnionDef>>,
     union_keys: RefCell<IndexMap<String, String>>,
+    /// Request patterns as RE2 reads them.
+    patterns: BTreeMap<String, String>,
+    /// Input models that get a `validate()`.
+    validated: HashSet<String>,
+}
+
+/// Whether `checks` writes something for a field, apart from the models it holds.
+fn has_rules(ty: &TypeRef, rules: &Constraints) -> bool {
+    match ty {
+        TypeRef::Integer | TypeRef::Number => rules.minimum.is_some() || rules.maximum.is_some(),
+        TypeRef::Shared { name } if name == "MinorAmount" => has_rules(&TypeRef::Integer, rules),
+        TypeRef::String { .. } => rules.min_length.is_some() || rules.max_length.is_some() || rules.pattern.is_some(),
+        TypeRef::Shared { .. } => ty.is_text() && rules.pattern.is_some(),
+        TypeRef::Enum { .. } => true,
+        TypeRef::Array { items } => {
+            rules.min_items.is_some() || rules.max_items.is_some() || has_rules(items, &Constraints::default())
+        }
+        _ => false,
+    }
 }
 
 impl<'a> Generator<'a> {
@@ -249,6 +271,8 @@ impl<'a> Generator<'a> {
             tags: union_tags(ctx.api),
             unions: RefCell::new(IndexMap::new()),
             union_keys: RefCell::new(IndexMap::new()),
+            patterns: request_patterns(ctx.api, Dialect::Go)?,
+            validated: models_with_rules(ctx.api, |f| has_rules(&f.ty, &f.constraints)),
         })
     }
 
@@ -559,7 +583,7 @@ impl<'a> Generator<'a> {
         }
         if let Some(checks) = self.validation(model) {
             out.push_str(&format!(
-                "\n// validate checks the documented rules before a request is sent.\nfunc (p *{name}) validate() []string {{\n\tvar issues []string\n{checks}\treturn issues\n}}\n"
+                "\n// validate checks the documented rules before a request is sent.\nfunc (p {name}) validate() []string {{\n\tvar issues []string\n{checks}\treturn issues\n}}\n"
             ));
         }
         if let Some((field, value)) = tag {
@@ -571,9 +595,9 @@ impl<'a> Generator<'a> {
         out
     }
 
-    /// The body of `validate()` for a params model, or `None` when no field has a rule to check.
+    /// The body of `validate()` for an input model, or `None` when no field has a rule to check.
     fn validation(&self, model: &Model) -> Option<String> {
-        if !model.is_params {
+        if !self.validated.contains(&model.name) {
             return None;
         }
         let (fields, _) = self.model_fields(model);
@@ -609,7 +633,17 @@ impl<'a> Generator<'a> {
                 }
             }
         }
-        (!out.is_empty()).then_some(out)
+        Some(out)
+    }
+
+    /// The check of a `pattern`. The issue names the pattern, never the value: it can be a card number.
+    fn pattern_check(&self, rules: &Constraints, expr: &str, label: &str) -> Option<String> {
+        let pattern = rules.pattern.as_ref()?;
+        Some(format!(
+            "if !regexp.MustCompile({}).MatchString({expr}) {{\n\tissues = append(issues, {})\n}}",
+            go_string(&self.patterns[pattern]),
+            go_string(&format!("{label} must match {pattern}"))
+        ))
     }
 
     /// Go statements that append an issue when `expr` (of IR type `ty`) breaks a rule.
@@ -652,12 +686,11 @@ impl<'a> Generator<'a> {
                         format!("{label} must have at most {max} characters"),
                     ));
                 }
-                if let Some(pattern) = &rules.pattern {
-                    out.push(issue(
-                        format!("!regexp.MustCompile({}).MatchString({expr})", go_string(pattern)),
-                        format!("{label} must match {pattern}"),
-                    ));
-                }
+                out.extend(self.pattern_check(rules, expr, label));
+            }
+            TypeRef::Shared { .. } if ty.is_text() => out.extend(self.pattern_check(rules, expr, label)),
+            TypeRef::Model { .. } | TypeRef::Union { .. } if ty.named().iter().any(|n| self.validated.contains(*n)) => {
+                out.push(format!("issues = append(issues, nestedIssues({}, {expr})...)", go_string(label)));
             }
             TypeRef::Enum { name } => {
                 let values = self.api.enums.get(name).map(|e| e.values.join(", ")).unwrap_or_default();
@@ -862,6 +895,18 @@ impl<'a> Generator<'a> {
                 "\tif body == nil {{\n\t\treturn nil, &ValidationError{{Label: {}, Issues: []string{{\"body is required\"}}}}\n\t}}\n",
                 serde_json::to_string(&label).expect("string")
             ));
+            let checks = method
+                .body_type
+                .as_ref()
+                .map(|ty| self.checks(ty, &Constraints::default(), "body", "body"))
+                .unwrap_or_default();
+            if !checks.is_empty() {
+                out.push_str(&format!(
+                    "\tvar issues []string\n\t{}\n\tif len(issues) > 0 {{\n\t\treturn nil, &ValidationError{{Label: {}, Issues: issues}}\n\t}}\n",
+                    checks.join("\n\t"),
+                    go_string(&label)
+                ));
+            }
         }
         let path = if path_args.is_empty() {
             serde_json::to_string(&method.path).expect("string")

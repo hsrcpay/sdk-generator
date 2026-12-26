@@ -10,7 +10,8 @@
           { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
           { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } },
           { "name": "status", "in": "query", "schema": { "type": "array", "items": { "$ref": "#/components/schemas/ChargeStatus" } } },
-          { "name": "include_deleted", "in": "query", "schema": { "type": "boolean" } }
+          { "name": "include_deleted", "in": "query", "schema": { "type": "boolean" } },
+          { "name": "guest", "in": "query", "schema": { "type": "string", "enum": ["true", "false"] } }
         ],
         "responses": { "200": { "content": { "application/json": { "schema": {
           "type": "object", "required": ["data", "total", "page", "limit", "pages"],
@@ -68,11 +69,25 @@
           "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Refund" } } } } } } }
       }
     },
+    "/v1/card-lookups": {
+      "post": {
+        "operationId": "createCardLookup",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "required": ["bin"], "properties": {
+            "bin": { "type": "string", "pattern": "^\\d{6,8}$" },
+            "expiry": { "type": "object", "required": ["month"], "properties": {
+              "month": { "type": "string", "pattern": "^(0?[1-9]|1[0-2])$" } } }
+          } } } } },
+        "responses": { "200": { "content": { "application/json": { "schema": {
+          "type": "object", "properties": { "data": { "type": "object", "required": ["brand"], "properties": {
+            "brand": { "type": "string" } } } } } } } } }
+      }
+    },
     "/v1/payment-methods": {
       "post": {
         "operationId": "createPaymentMethod",
         "requestBody": { "content": { "application/json": { "schema": { "oneOf": [
-          { "type": "object", "required": ["type", "number"], "properties": { "type": { "type": "string", "enum": ["card"] }, "number": { "type": "string" } } },
+          { "type": "object", "required": ["type", "number"], "properties": { "type": { "type": "string", "enum": ["card"] }, "number": { "type": "string", "pattern": "^\\d{4,19}$" } } },
           { "type": "object", "required": ["type", "iban"], "properties": { "type": { "type": "string", "enum": ["bank_account"] }, "iban": { "type": "string" } } }
         ] } } } },
         "responses": { "200": { "content": { "application/json": { "schema": {

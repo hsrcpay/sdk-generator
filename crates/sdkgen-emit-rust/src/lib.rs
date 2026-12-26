@@ -13,14 +13,16 @@
 mod types;
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use indexmap::IndexMap;
 use sdkgen_core::builder::SHARED_MODULE;
 use sdkgen_core::emit::GENERATED_MARKER;
 use sdkgen_core::ir::{Api, Client, Location, Method, Resource, Response, Role, TypeRef};
 use sdkgen_core::naming::{pascal, shouty, snake};
+use sdkgen_core::pattern::{Dialect, request_patterns};
+use sdkgen_core::support::models_with_rules;
 use sdkgen_core::{EmitContext, Emitter, GeneratedFile};
 use serde_json::{Value, json};
 
@@ -66,7 +68,7 @@ impl Emitter for RustEmitter {
     }
 
     fn emit(&self, ctx: &EmitContext<'_>) -> Result<Vec<GeneratedFile>> {
-        let mut files = Generator::new(ctx).run()?;
+        let mut files = Generator::new(ctx)?.run()?;
         if ctx.option("rustfmt", true)? {
             let config =
                 files.iter().find(|f| f.path == "rustfmt.toml").map(|f| f.contents.clone()).unwrap_or_default();
@@ -117,11 +119,15 @@ pub(crate) struct Generator<'a> {
     ctx: &'a EmitContext<'a>,
     header: String,
     pub(crate) unions: RefCell<Unions>,
+    /// Request patterns as `regex-lite` reads them.
+    pub(crate) patterns: BTreeMap<String, String>,
+    /// Input models that get a `check_patterns()`.
+    pub(crate) checked: HashSet<String>,
 }
 
 impl<'a> Generator<'a> {
-    fn new(ctx: &'a EmitContext<'a>) -> Self {
-        Self {
+    fn new(ctx: &'a EmitContext<'a>) -> Result<Self> {
+        Ok(Self {
             api: ctx.api,
             ctx,
             header: format!(
@@ -129,7 +135,9 @@ impl<'a> Generator<'a> {
                 ctx.generator_version, ctx.api.project.name, ctx.api.project.api_version
             ),
             unions: RefCell::new(Unions::default()),
-        }
+            patterns: request_patterns(ctx.api, Dialect::Rust)?,
+            checked: models_with_rules(ctx.api, |f| f.ty.is_text() && f.constraints.pattern.is_some()),
+        })
     }
 
     fn package(&self) -> String {
@@ -154,6 +162,12 @@ impl<'a> Generator<'a> {
                 continue;
             }
             let text = self.ctx.templates.render(path, &context)?;
+            // A project template of the manifest can predate the pattern checks.
+            if *path == "Cargo.toml" && !self.checked.is_empty() && !text.contains("regex-lite") {
+                bail!(
+                    "the Cargo.toml template needs the dependency `regex-lite = \"0.1\"`: requests have pattern rules"
+                );
+            }
             files.push(if *path == "README.md" {
                 GeneratedFile::scaffold(*path, text)
             } else {
@@ -242,6 +256,7 @@ impl<'a> Generator<'a> {
             "author": author,
             "repository": self.ctx.target.repository,
             "shared_types": shared_types,
+            "has_patterns": !self.checked.is_empty(),
             // `pub mod webhooks` (signature helpers) shadows a `webhooks` resource module in `pub use resources::*`;
             // the helper module re-exports the resource types so `hsrcpay::webhooks::Webhook` still resolves.
             "webhooks_resource_module": api.modules.iter().any(|m| snake(&m.name) == "webhooks"),
@@ -513,6 +528,16 @@ impl<'a> Generator<'a> {
             .collect();
         let verb = method.http_method.to_ascii_lowercase();
         let mut chain: Vec<String> = Vec::new();
+        if let Some(ty) = &method.body_type {
+            let checks = writer.pattern_checks(ty, None, "body");
+            if !checks.is_empty() {
+                let arg = if method.params.is_some() { "body" } else { "params" };
+                chain.push(format!(".check(|issues| {{ let value = &{arg}; {checks} }})"));
+            }
+        }
+        if method.params.as_ref().is_some_and(|p| self.checked.contains(p)) {
+            chain.push(".check(|issues| params.check_patterns(\"\", issues))".into());
+        }
         if let Some(model) = method.params.as_ref().and_then(|p| self.api.models.get(p)) {
             if !method.body_fields.is_empty() {
                 for field in model.fields.iter().filter(|f| f.location == Some(Location::Query)) {

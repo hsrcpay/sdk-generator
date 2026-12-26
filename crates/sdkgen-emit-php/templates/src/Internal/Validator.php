@@ -229,9 +229,10 @@ final class Validator
             if (isset($field['max_length']) && $length > $field['max_length']) {
                 $issues[] = "{$path}: must have at most {$field['max_length']} characters";
             }
-            if (isset($field['pattern'])) {
-                $regex = '/' . str_replace('/', '\/', $field['pattern']) . '/u';
-                if (@preg_match($regex, $value) === 0) {
+            if (isset($field['pattern'], $field['regex'])) {
+                $regex = '/' . str_replace('/', '\/', $field['regex']) . '/u';
+                // Text that is not UTF-8 makes preg_match() fail: it does not match either.
+                if (@preg_match($regex, $value) !== 1) {
                     $issues[] = "{$path}: must match {$field['pattern']}";
                 }
             }

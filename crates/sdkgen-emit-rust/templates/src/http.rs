@@ -119,7 +119,7 @@ impl Request {
     }
 
     /// Adds every field of `params` as a query parameter. `params` must serialize to a flat object; arrays repeat
-    /// the key. Absent values and `false` are left out: flags default to off.
+    /// the key. Only absent values are left out: `false` is a filter of its own.
     pub(crate) fn query<T: Serialize + ?Sized>(mut self, params: &T) -> Self {
         let fields = match serde_json::to_value(params) {
             Ok(Value::Object(fields)) => fields,
@@ -144,8 +144,8 @@ impl Request {
 
     fn query_value(mut self, key: &str, value: Value) -> Self {
         match value {
-            Value::Null | Value::Bool(false) => {}
-            Value::Bool(true) => self.query.push((key.to_owned(), "true".to_owned())),
+            Value::Null => {}
+            Value::Bool(flag) => self.query.push((key.to_owned(), flag.to_string())),
             Value::Number(number) => self.query.push((key.to_owned(), number.to_string())),
             Value::String(text) => self.query.push((key.to_owned(), text)),
             Value::Array(items) => {
@@ -156,6 +156,14 @@ impl Request {
             Value::Object(_) => return self.fail(format!("query parameter `{key}` must be a plain value")),
         }
         self
+    }
+
+    /// Checks the `pattern` rules of the arguments, so a value that breaks one is never sent.
+    #[allow(dead_code)]
+    pub(crate) fn check(self, check: impl FnOnce(&mut Vec<String>)) -> Self {
+        let mut issues = Vec::new();
+        check(&mut issues);
+        if issues.is_empty() { self } else { self.fail(issues.join("; ")) }
     }
 
     /// Sets the JSON body.
@@ -640,7 +648,7 @@ mod tests {
     }
 
     #[test]
-    fn query_leaves_out_absent_values_and_false_and_repeats_arrays() {
+    fn query_leaves_out_absent_values_only_and_repeats_arrays() {
         let request = Request::get(&["v1", "things"])
             .query(&serde_json::json!({ "page": 2, "limit": null, "flag": true, "off": false, "ids": ["a", "b"] }))
             .query_field("account_id", Some(&"acc_1"))
@@ -648,7 +656,7 @@ mod tests {
         let mut query = request.query.clone();
         query.sort();
         let expected: Vec<(String, String)> =
-            [("account_id", "acc_1"), ("flag", "true"), ("ids", "a"), ("ids", "b"), ("page", "2")]
+            [("account_id", "acc_1"), ("flag", "true"), ("ids", "a"), ("ids", "b"), ("off", "false"), ("page", "2")]
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect();

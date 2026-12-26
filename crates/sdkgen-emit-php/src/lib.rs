@@ -21,6 +21,7 @@ use anyhow::Result;
 use sdkgen_core::emit::GENERATED_MARKER;
 use sdkgen_core::ir::{Api, Client, EnumDef, Field, Method, Model, Resource, Response, Role, TypeRef};
 use sdkgen_core::naming::{camel, pascal, sanitize, shouty};
+use sdkgen_core::pattern::{Dialect, request_patterns};
 use sdkgen_core::support::{error_classes, field_spec, input_spec, limit_blank_lines, php_literal};
 use sdkgen_core::{EmitContext, Emitter, GeneratedFile};
 use serde_json::{Value, json};
@@ -149,6 +150,8 @@ struct Generator<'a> {
     recursive: HashSet<String>,
     /// Option `access_tokens`.
     access_tokens: bool,
+    /// Request patterns as PCRE reads them.
+    patterns: BTreeMap<String, String>,
 }
 
 impl<'a> Generator<'a> {
@@ -166,6 +169,7 @@ impl<'a> Generator<'a> {
             prefix: pascal(&api.project.prefix),
             recursive: recursive_models(api),
             access_tokens: ctx.option("access_tokens", false)?,
+            patterns: request_patterns(api, Dialect::Php)?,
         })
     }
 
@@ -459,7 +463,7 @@ impl<'a> Generator<'a> {
 
     fn schemas(&self) -> String {
         let mut out = format!(
-            "namespace {}\\Internal;\n\n/**\n * The input contract of the API: every request model, read by Validator.\n *\n * @internal\n *\n * @phpstan-type FieldSpec array{{type: list<mixed>, required?: bool, nullable?: bool, min_length?: int, max_length?: int, minimum?: float|int, maximum?: float|int, exclusive_minimum?: bool, min_items?: int, max_items?: int, pattern?: string}}\n */\nfinal class Schemas\n{{\n    /**\n     * The schema of an input model, or null for an unknown name.\n     *\n     * @return array{{open: bool, fields: array<string, FieldSpec>}}|null\n     */\n    public static function model(string $name): ?array\n    {{\n        return self::MODELS[$name] ?? null;\n    }}\n\n    private const MODELS = [\n",
+            "namespace {}\\Internal;\n\n/**\n * The input contract of the API: every request model, read by Validator.\n *\n * @internal\n *\n * @phpstan-type FieldSpec array{{type: list<mixed>, required?: bool, nullable?: bool, min_length?: int, max_length?: int, minimum?: float|int, maximum?: float|int, exclusive_minimum?: bool, min_items?: int, max_items?: int, pattern?: string, regex?: string}}\n */\nfinal class Schemas\n{{\n    /**\n     * The schema of an input model, or null for an unknown name.\n     *\n     * @return array{{open: bool, fields: array<string, FieldSpec>}}|null\n     */\n    public static function model(string $name): ?array\n    {{\n        return self::MODELS[$name] ?? null;\n    }}\n\n    private const MODELS = [\n",
             self.namespace
         );
         for model in self.api.models.values().filter(|m| m.role == Role::Input) {
@@ -469,7 +473,7 @@ impl<'a> Generator<'a> {
                 out.push_str(&format!(
                     "                {} => {},\n",
                     php_literal(&Value::String(field.name.clone())),
-                    php_literal(&field_spec(self.api, field))
+                    php_literal(&field_spec(self.api, field, &self.patterns))
                 ));
             }
             out.push_str("            ],\n        ],\n");

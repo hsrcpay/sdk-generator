@@ -264,8 +264,7 @@ final class HttpClient
     }
 
     /**
-     * Flags default to off and the API reads any present value as true, so false is sent by leaving it out.
-     * Lists repeat the parameter.
+     * Only null is left out: false is a filter of its own. Lists repeat the parameter.
      *
      * @param array<string, mixed> $query
      */
@@ -275,8 +274,9 @@ final class HttpClient
         foreach ($query as $key => $value) {
             foreach (is_array($value) ? $value : [$value] as $entry) {
                 $text = match (true) {
-                    $entry === null, $entry === false => null,
+                    $entry === null => null,
                     $entry === true => 'true',
+                    $entry === false => 'false',
                     is_string($entry) => $entry,
                     is_int($entry), is_float($entry) => (string) $entry,
                     $entry instanceof \DateTimeInterface => $entry->format(DATE_RFC3339),

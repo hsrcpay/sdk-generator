@@ -19,6 +19,7 @@ use sdkgen_core::builder::SHARED_MODULE;
 use sdkgen_core::emit::GENERATED_MARKER;
 use sdkgen_core::ir::{Api, Client, EnumDef, Field, Method, Model, Resource, Response, Role, TypeRef};
 use sdkgen_core::naming::{sanitize, shouty, snake};
+use sdkgen_core::pattern::{Dialect, request_patterns};
 use sdkgen_core::support::{error_classes, field_spec, input_spec, limit_blank_lines, manifest_value};
 use sdkgen_core::{EmitContext, Emitter, GeneratedFile};
 use serde_json::{Value, json};
@@ -187,6 +188,8 @@ struct Generator<'a> {
     header: String,
     module: String,
     prefix: String,
+    /// Request patterns as `re` reads them.
+    patterns: BTreeMap<String, String>,
 }
 
 impl<'a> Generator<'a> {
@@ -201,6 +204,7 @@ impl<'a> Generator<'a> {
             ),
             module: ctx.option("module", snake(&distribution))?,
             prefix: ctx.api.project.prefix.clone(),
+            patterns: request_patterns(ctx.api, Dialect::Python)?,
         })
     }
 
@@ -556,7 +560,7 @@ impl<'a> Generator<'a> {
                 out.push_str(&format!(
                     "            {}: {},\n",
                     serde_json::to_string(&field.name).expect("string"),
-                    py_literal(&field_spec(self.api, field))
+                    py_literal(&field_spec(self.api, field, &self.patterns))
                 ));
             }
             out.push_str("        },\n    },\n");

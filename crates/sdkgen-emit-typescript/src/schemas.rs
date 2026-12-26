@@ -350,15 +350,13 @@ fn number(n: f64) -> String {
 fn apply_constraints(mut expr: String, ty: &TypeRef, field: &Field) -> String {
     let c = &field.constraints;
     match ty {
-        TypeRef::String { format } => {
-            let has_format = matches!(format.as_deref(), Some("email" | "uri" | "url" | "uuid"));
+        TypeRef::String { .. } => {
             if let Some(min) = c.min_length {
                 expr.push_str(&format!(".min({min})"));
             }
             if let Some(max) = c.max_length {
                 expr.push_str(&format!(".max({max})"));
             }
-            let _ = has_format;
         }
         TypeRef::Integer | TypeRef::Number => {
             match (c.minimum, c.exclusive_minimum) {
@@ -383,6 +381,12 @@ fn apply_constraints(mut expr: String, ty: &TypeRef, field: &Field) -> String {
             }
         }
         _ => {}
+    }
+    if let Some(pattern) = &c.pattern
+        && ty.is_text()
+    {
+        // zod's message names the pattern, never the value: a card number can end up in the wrong field.
+        expr.push_str(&format!(".regex(new RegExp({}))", serde_json::to_string(pattern).expect("string")));
     }
     expr
 }
