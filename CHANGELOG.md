@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0](https://github.com/hsrcpay/sdk-generator/compare/v0.2.1...v0.3.0) (2026-12-30)
+
+
+### Features
+
+* carry the idempotency key on timeout and connection errors ([#11](https://github.com/hsrcpay/sdk-generator/issues/11)) ([bf4abce](https://github.com/hsrcpay/sdk-generator/commit/bf4abce964b0eb93a247227e63f5b46e985c4015))
+* keep retrying a busy idempotency key and report unknown outcomes ([#11](https://github.com/hsrcpay/sdk-generator/issues/11)) ([7a33d6d](https://github.com/hsrcpay/sdk-generator/commit/7a33d6d6d6a08c2a12016ae52e95f891bf798d5b))
+
+
+### Bug Fixes
+
+* **java:** apply the timeout to the response body, not only the headers ([#13](https://github.com/hsrcpay/sdk-generator/issues/13)) ([3b878f3](https://github.com/hsrcpay/sdk-generator/commit/3b878f313dd6b760daa05c1111ecc137652f29b5))
+* **typescript:** retry and wrap failures while the response body is read ([#12](https://github.com/hsrcpay/sdk-generator/issues/12)) ([f9bd323](https://github.com/hsrcpay/sdk-generator/commit/f9bd323ed01da42d700c8faf8e51447c6c8a6c71))
+
 ## [0.2.1](https://github.com/hsrcpay/sdk-generator/compare/v0.2.0...v0.2.1) (2026-12-26)
 
 
