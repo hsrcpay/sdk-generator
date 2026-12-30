@@ -1,12 +1,15 @@
 // End-to-end test of the generated TypeScript SDK: a real HTTP server, the real fetch, every runtime feature.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
+import { createServer } from "node:net";
 import {
   AcmeApiError,
   AcmeClient,
+  AcmeConnectionError,
   AcmeInternalServerError,
   AcmeNotFoundError,
   AcmeRateLimitError,
+  AcmeTimeoutError,
   AcmeValidationError,
   API_VERSION,
   ErrorCode,
@@ -167,6 +170,37 @@ describe("retries and idempotency", () => {
     expect((await flaky.charges.retrieve("ch_1")).id).toBe("ch_1");
     expect(calls).toBe(2);
   });
+
+  for (const [mode, expected] of [["cut", AcmeConnectionError], ["stall", AcmeTimeoutError]] as const) {
+    test(`a body that breaks off (${mode}) is retried, then reported as an SDK error`, async () => {
+      const good = JSON.stringify({ data: charge("ch_1") });
+      let requests = 0;
+      let bad = 1;
+      const broken = createServer((socket) => {
+        socket.on("error", () => {});
+        socket.once("data", () => {
+          requests += 1;
+          const head = `HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: ${good.length}\r\nconnection: close\r\n\r\n`;
+          if (requests > bad) return void socket.end(head + good);
+          socket.write(head + good.slice(0, 8), () => {
+            if (mode === "cut") setTimeout(() => socket.destroy(), 20);
+          });
+        });
+      });
+      await new Promise<void>((resolve) => broken.listen(0, "127.0.0.1", resolve));
+      try {
+        const { port } = broken.address() as { port: number };
+        const acme = new AcmeClient({ apiKey: "sk_test_1", baseUrl: `http://127.0.0.1:${port}`, retryDelayMs: 1, maxRetries: 1, timeoutMs: 200 });
+        expect((await acme.charges.retrieve("ch_1")).id).toBe("ch_1");
+        expect(requests).toBe(2);
+        bad = Infinity;
+        expect(await acme.charges.retrieve("ch_1").catch((e) => e)).toBeInstanceOf(expected);
+        expect(requests).toBe(4);
+      } finally {
+        broken.close();
+      }
+    });
+  }
 });
 
 describe("errors", () => {

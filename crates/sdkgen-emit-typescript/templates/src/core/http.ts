@@ -248,8 +248,11 @@ export class HttpClient {
       const signal = req.signal ? AbortSignal.any([req.signal, timeoutSignal]) : timeoutSignal;
 
       let response: Response;
+      let text: string;
       try {
         response = await this.config.fetch(url, this.buildInit(req, idempotencyKey, signal));
+        // `fetch` resolves at the headers: the body can still break off or stall, and that is a network failure too.
+        text = await response.text();
       } catch (error) {
         if (req.signal?.aborted) throw new {{ prefix }}AbortError();
         const failure = timeoutSignal.aborted
@@ -267,13 +270,12 @@ export class HttpClient {
         await sleep(this.backoffMs(attempt, retryAfter));
         continue;
       }
-      return this.parse(response);
+      return this.parse(response, text);
     }
   }
 
-  private async parse(response: Response): Promise<RawResponse> {
+  private parse(response: Response, text: string): RawResponse {
     const requestId = response.headers.get({{ http.request_id_header | tojson }}) ?? undefined;
-    const text = await response.text();
     let body: unknown;
     try {
       body = text ? JSON.parse(text) : undefined;
