@@ -251,6 +251,12 @@ pub fn manifest_value(text: &str, key: &str) -> Option<String> {
     None
 }
 
+/// Milliseconds as a literal in seconds with a decimal point: `30000` → `30.0`, `500` → `0.5`.
+pub fn seconds(ms: u64) -> String {
+    let s = ms as f64 / 1000.0;
+    if s.fract() == 0.0 { format!("{s:.1}") } else { s.to_string() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

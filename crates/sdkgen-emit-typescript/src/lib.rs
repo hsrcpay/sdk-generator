@@ -243,7 +243,7 @@ impl<'a> Generator<'a> {
         if let Some(c) = main_client {
             verify_exports.push(self.client_class(c));
         }
-        for suffix in ["ApiError", "ConnectionError", "TimeoutError", "AbortError"] {
+        for suffix in ["ApiError", "ConnectionError", "TimeoutError", "OutcomeUnknownError", "AbortError"] {
             verify_exports.push(format!("{}{suffix}", self.prefix));
         }
         if let Some(first) = api.resources.first() {
@@ -545,6 +545,9 @@ impl<'a> Generator<'a> {
         if !method.retry {
             request.push("retry: false".into());
         }
+        if let Some(timeout_ms) = method.timeout_ms {
+            request.push(format!("defaultTimeoutMs: {}", ts_number(timeout_ms)));
+        }
         request.push("...options".into());
         let request = format!("{{ {} }}", request.join(", "));
         match call {
@@ -666,12 +669,20 @@ impl<'a> Generator<'a> {
         out.push_str(&format!(
             "export {{ {version}DEFAULT_BASE_URL, SDK_VERSION, type BaseClientOptions }} from \"./core/config\";\n"
         ));
-        let mut errors: Vec<String> =
-            ["AbortError", "ApiError", "ConnectionError", "Error", "ResponseError", "TimeoutError", "ValidationError"]
-                .iter()
-                .chain(self.api.errors.classes.values().map(String::as_str).collect::<Vec<_>>().iter())
-                .map(|e| format!("{p}{e}"))
-                .collect();
+        let mut errors: Vec<String> = [
+            "AbortError",
+            "ApiError",
+            "ConnectionError",
+            "Error",
+            "OutcomeUnknownError",
+            "ResponseError",
+            "TimeoutError",
+            "ValidationError",
+        ]
+        .iter()
+        .chain(self.api.errors.classes.values().map(String::as_str).collect::<Vec<_>>().iter())
+        .map(|e| format!("{p}{e}"))
+        .collect();
         errors.sort();
         errors.dedup();
         if !self.api.errors.codes.is_empty() {

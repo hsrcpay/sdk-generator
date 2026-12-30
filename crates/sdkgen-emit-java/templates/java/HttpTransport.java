@@ -28,7 +28,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 
 /** Sends requests: headers, retries with backoff, idempotency keys and error decoding. */
 final class HttpTransport {
@@ -43,6 +46,8 @@ final class HttpTransport {
     private static final Duration MAX_BACKOFF = Duration.ofMillis({{ http.max_backoff_ms }});
     private static final String USER_AGENT = {{ (user_agent ~ "/") | tojson }} + VERSION;
     private static final Set<Integer> RETRYABLE_STATUS = Set.of({% for s in http.retry_statuses %}{% if not loop.first %}, {% endif %}{{ s }}{% endfor %});
+    /** {@code error.code} of the 409 that says a request with the same idempotency key is still running. */
+    private static final String KEY_IN_USE = {{ idempotency.in_use_code | tojson }};
     /** Methods that are safe to send twice. */
     private static final Set<String> SAFE_TO_REPEAT = Set.of("GET", "HEAD", "OPTIONS", "PUT", "DELETE");
 {% if idempotency.auto %}
@@ -71,8 +76,8 @@ final class HttpTransport {
 
     HttpTransport(String apiKey, Settings settings) {
         List<String> issues = new ArrayList<>();
-        Duration timeout = settings.timeout() != null ? settings.timeout() : DEFAULT_TIMEOUT;
-        if (timeout.isNegative() || timeout.isZero()) {
+        Duration timeout = settings.timeout();
+        if (timeout != null && (timeout.isNegative() || timeout.isZero())) {
             issues.add("timeout must be greater than zero");
         }
         if (settings.maxRetries() < 0) {
@@ -94,7 +99,7 @@ final class HttpTransport {
 {% endif %}
         this.headers = Map.copyOf(settings.headers());
         this.client = settings.httpClient() != null ? settings.httpClient() : HttpClient.newBuilder()
-                .connectTimeout(timeout)
+                .connectTimeout(timeout != null ? timeout : DEFAULT_TIMEOUT)
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
     }
@@ -166,21 +171,21 @@ final class HttpTransport {
         RequestOptions opts = options != null ? options : RequestOptions.NONE;
         String key = idempotencyKey(request, opts);
         int retries = retries(request, key, opts);
-        Duration attemptTimeout = opts.timeout != null ? opts.timeout : timeout;
+        Duration attemptTimeout = attemptTimeout(request, opts);
         HttpRequest http = build(request, key, opts, attemptTimeout);
         for (int attempt = 0;; attempt++) {
             HttpResponse<String> response;
             try {
-                response = client.send(http, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                response = exchange(http, attemptTimeout);
             } catch (HttpTimeoutException error) {
                 if (attempt >= retries) {
-                    throw new TimeoutException("Request timed out after " + attemptTimeout, error);
+                    throw new TimeoutException("Request timed out after " + attemptTimeout, error, key);
                 }
                 sleep(backoff(attempt, null));
                 continue;
             } catch (IOException error) {
                 if (attempt >= retries) {
-                    throw new ConnectionException(error.getMessage() != null ? error.getMessage() : error.toString(), error);
+                    throw new ConnectionException(error.getMessage() != null ? error.getMessage() : error.toString(), error, key);
                 }
                 sleep(backoff(attempt, null));
                 continue;
@@ -188,19 +193,66 @@ final class HttpTransport {
                 Thread.currentThread().interrupt();
                 throw new ConnectionException("Interrupted", error);
             }
-            Duration wait = shouldRetry(response, attempt, retries);
+            ResponseInfo info = parse(response);
+            ApiException failure = failure(response, info);
+            boolean keyInUse = key != null && failure != null && failure.status() == 409
+                    && failure.errorCode().filter(KEY_IN_USE::equals).isPresent();
+            Duration wait = shouldRetry(response, attempt, retries, keyInUse);
             if (wait == null) {
-                ResponseInfo info = parse(response);
                 if (opts.onResponse != null) {
                     opts.onResponse.accept(info);
                 }
-                if (info.statusCode() < 200 || info.statusCode() >= 300) {
-                    JsonNode body = info.body() != null ? info.body() : MAPPER.getNodeFactory().textNode(reason(info.statusCode()));
-                    throw ApiException.of(info.statusCode(), body, info.requestId(), retryAfter(response), response.headers());
+                if (keyInUse) {
+                    throw new OutcomeUnknownException(key, failure);
+                }
+                if (failure != null) {
+                    throw failure;
                 }
                 return info;
             }
             sleep(wait);
+        }
+    }
+
+    /** The exception of a non-2xx answer, or null. */
+    private static ApiException failure(HttpResponse<String> response, ResponseInfo info) {
+        if (info.statusCode() >= 200 && info.statusCode() < 300) {
+            return null;
+        }
+        JsonNode body = info.body() != null ? info.body() : MAPPER.getNodeFactory().textNode(reason(info.statusCode()));
+        return ApiException.of(info.statusCode(), body, info.requestId(), retryAfter(response), response.headers());
+    }
+
+    private Duration attemptTimeout(Request request, RequestOptions options) {
+        if (options.timeout != null) {
+            return options.timeout;
+        }
+        if (timeout != null) {
+            return timeout;
+        }
+        return request.timeout != null ? request.timeout : DEFAULT_TIMEOUT;
+    }
+
+    /**
+     * One attempt, headers and body within {@code attemptTimeout}. The timeout of an {@link HttpRequest} ends at the headers
+     * on older JDKs, so a body that stalls would block the caller for good.
+     */
+    private HttpResponse<String> exchange(HttpRequest http, Duration attemptTimeout) throws IOException, InterruptedException {
+        CompletableFuture<HttpResponse<String>> pending =
+                client.sendAsync(http, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        try {
+            return pending.get(attemptTimeout.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (java.util.concurrent.TimeoutException error) {
+            pending.cancel(true);
+            throw new HttpTimeoutException("no complete answer within " + attemptTimeout);
+        } catch (InterruptedException error) {
+            pending.cancel(true);
+            throw error;
+        } catch (ExecutionException error) {
+            if (error.getCause() instanceof IOException cause) {
+                throw cause;
+            }
+            throw new IOException(error.getCause());
         }
     }
 
@@ -236,8 +288,8 @@ final class HttpTransport {
     }
 
     /** The wait before the next attempt, or null when the response is final. */
-    private Duration shouldRetry(HttpResponse<String> response, int attempt, int retries) {
-        if (!RETRYABLE_STATUS.contains(response.statusCode()) || attempt >= retries) {
+    private Duration shouldRetry(HttpResponse<String> response, int attempt, int retries, boolean keyInUse) {
+        if (!(keyInUse || RETRYABLE_STATUS.contains(response.statusCode())) || attempt >= retries) {
             return null;
         }
         Duration retryAfter = retryAfter(response);

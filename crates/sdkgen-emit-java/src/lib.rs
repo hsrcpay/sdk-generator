@@ -42,6 +42,7 @@ const TEMPLATES: &[(&str, &str)] = &[
     ("java/Request.java", include_str!("../templates/java/Request.java")),
     ("java/RequestOptions.java", include_str!("../templates/java/RequestOptions.java")),
     ("java/ResponseInfo.java", include_str!("../templates/java/ResponseInfo.java")),
+    ("java/OutcomeUnknownException.java", include_str!("../templates/java/OutcomeUnknownException.java")),
     ("java/TimeoutException.java", include_str!("../templates/java/TimeoutException.java")),
     ("java/ValidationException.java", include_str!("../templates/java/ValidationException.java")),
     ("java/Validator.java", include_str!("../templates/java/Validator.java")),
@@ -154,6 +155,7 @@ const RESERVED_TYPES: &[&str] = &[
     "Long",
     "Map",
     "Object",
+    "OutcomeUnknownException",
     "Page",
     "Params",
     "Request",
@@ -914,6 +916,9 @@ impl<'a> Generator<'a> {
         if !method.retry {
             builder.push(".noRetry()".into());
         }
+        if let Some(timeout_ms) = method.timeout_ms {
+            builder.push(format!(".timeoutMillis({timeout_ms}L)"));
+        }
         builder.push(".build()".into());
         let ret_kw = if ret == "void" { "" } else { "return " };
         let deprecated = if method.deprecated.is_some() { "    @Deprecated\n" } else { "" };
@@ -1080,9 +1085,10 @@ impl<'a> Generator<'a> {
         };
         let token_field = if access_tokens { "        private String accessToken;\n" } else { "" };
         out.push_str(&format!(
-            "\n    /** Builds a {{@link {class}}}. */\n    public static final class Builder {{\n        private String {option};\n{token_field}        private String baseUrl;\n        private Duration timeout;\n        private int maxRetries = HttpTransport.DEFAULT_MAX_RETRIES;\n        private Duration retryDelay;\n        private String apiVersion;\n        private final Map<String, String> headers = new LinkedHashMap<>();\n        private HttpClient httpClient;\n\n        private Builder() {{\n        }}\n\n{}        public Builder {option}(String {option}) {{\n            this.{option} = {option};\n            return this;\n        }}\n\n        /** API origin. Default: {{@code {}}}. */\n        public Builder baseUrl(String baseUrl) {{\n            this.baseUrl = baseUrl;\n            return this;\n        }}\n\n        /** Timeout of each attempt. */\n        public Builder timeout(Duration timeout) {{\n            this.timeout = timeout;\n            return this;\n        }}\n\n        /** How many times a failed call is repeated when that is safe. {{@code 0}} turns retries off. */\n        public Builder maxRetries(int maxRetries) {{\n            this.maxRetries = maxRetries;\n            return this;\n        }}\n\n        /** Base delay of the exponential backoff. */\n        public Builder retryDelay(Duration retryDelay) {{\n            this.retryDelay = retryDelay;\n            return this;\n        }}\n{version}\n        /** A header sent with every request. */\n        public Builder header(String name, String value) {{\n            this.headers.put(name, value);\n            return this;\n        }}\n\n        /** Your own {{@link HttpClient}} (proxies, executors). */\n        public Builder httpClient(HttpClient httpClient) {{\n            this.httpClient = httpClient;\n            return this;\n        }}\n\n        /**\n         * Checks the key and the options and creates the client. Nothing is sent.\n         *\n         * @throws ValidationException when the key or an option is invalid\n         */\n        public {class} build() {{\n            return new {class}(this);\n        }}\n    }}\n}}\n",
+            "\n    /** Builds a {{@link {class}}}. */\n    public static final class Builder {{\n        private String {option};\n{token_field}        private String baseUrl;\n        private Duration timeout;\n        private int maxRetries = HttpTransport.DEFAULT_MAX_RETRIES;\n        private Duration retryDelay;\n        private String apiVersion;\n        private final Map<String, String> headers = new LinkedHashMap<>();\n        private HttpClient httpClient;\n\n        private Builder() {{\n        }}\n\n{}        public Builder {option}(String {option}) {{\n            this.{option} = {option};\n            return this;\n        }}\n\n        /** API origin. Default: {{@code {}}}. */\n        public Builder baseUrl(String baseUrl) {{\n            this.baseUrl = baseUrl;\n            return this;\n        }}\n\n        /** Timeout of each attempt. Default: {} ms, longer for the calls that need it. */\n        public Builder timeout(Duration timeout) {{\n            this.timeout = timeout;\n            return this;\n        }}\n\n        /** How many times a failed call is repeated when that is safe. {{@code 0}} turns retries off. */\n        public Builder maxRetries(int maxRetries) {{\n            this.maxRetries = maxRetries;\n            return this;\n        }}\n\n        /** Base delay of the exponential backoff. */\n        public Builder retryDelay(Duration retryDelay) {{\n            this.retryDelay = retryDelay;\n            return this;\n        }}\n{version}\n        /** A header sent with every request. */\n        public Builder header(String name, String value) {{\n            this.headers.put(name, value);\n            return this;\n        }}\n\n        /** Your own {{@link HttpClient}} (proxies, executors). */\n        public Builder httpClient(HttpClient httpClient) {{\n            this.httpClient = httpClient;\n            return this;\n        }}\n\n        /**\n         * Checks the key and the options and creates the client. Nothing is sent.\n         *\n         * @throws ValidationException when the key or an option is invalid\n         */\n        public {class} build() {{\n            return new {class}(this);\n        }}\n    }}\n}}\n",
             javadoc(&[format!("{key_doc}{env}")], "        "),
-            api.project.base_url
+            api.project.base_url,
+            api.http.timeout_ms
         ));
         out
     }

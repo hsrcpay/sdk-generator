@@ -344,11 +344,20 @@ pub struct Idempotency {
     /// HTTP methods that get automatic keys (and are retried with them). Operations can opt in with the
     /// `idempotent` extension or `idempotent: true` in the method config.
     pub methods: Vec<String>,
+    /// `error.code` of the 409 that says a request with the same key is still running. The SDKs wait and repeat the
+    /// call with the same key, and report an unknown outcome when it is still running after the last retry. Empty:
+    /// that answer is a plain conflict.
+    pub in_use_code: String,
 }
 
 impl Default for Idempotency {
     fn default() -> Self {
-        Self { auto: false, key_prefix: "idem_".into(), methods: vec!["POST".into()] }
+        Self {
+            auto: false,
+            key_prefix: "idem_".into(),
+            methods: vec!["POST".into()],
+            in_use_code: "idempotency_key_in_use".into(),
+        }
     }
 }
 
@@ -488,6 +497,9 @@ pub struct MethodDef {
     pub idempotent: bool,
     /// `false`: never retry this call, even when its method is safe to repeat.
     pub retry: Option<bool>,
+    /// Timeout of each attempt in milliseconds, for a call that takes longer than `http.timeout_ms` allows. A timeout
+    /// set on the client or on the call wins. The `timeout-ms` extension sets it in the spec.
+    pub timeout_ms: Option<u64>,
     /// Wraps the body fields in an object under this key (`invoice` gives `{ "invoice": {...} }`).
     pub body_wrapper: Option<String>,
     /// Drops these fields from the params model.
@@ -515,6 +527,7 @@ struct MethodDefFull {
     empty_body: bool,
     idempotent: bool,
     retry: Option<bool>,
+    timeout_ms: Option<u64>,
     body_wrapper: Option<String>,
     omit_fields: Vec<String>,
     deprecated: Option<String>,
@@ -534,6 +547,7 @@ impl From<MethodDefRepr> for MethodDef {
                 empty_body: full.empty_body,
                 idempotent: full.idempotent,
                 retry: full.retry,
+                timeout_ms: full.timeout_ms,
                 body_wrapper: full.body_wrapper,
                 omit_fields: full.omit_fields,
                 deprecated: full.deprecated,

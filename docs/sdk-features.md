@@ -3,7 +3,7 @@
 Every emitter produces the same feature set, written the way each language expects. Everything below is covered by
 `tests/e2e`: each generated SDK is type-checked (tsc, clippy, mypy `--strict`, `go vet` + `gofmt`, PHPStan level max,
 javac `-Xlint:all` with no warnings) and tested against the local mock server `tests/e2e/mock/server.py`
-(TypeScript 22, Rust 22, Python 25, Go 24, PHP 25, Java 25 tests). `crates/sdkgen-cli/tests/emitters.rs` checks that
+(TypeScript 27, Rust 25, Python 28, Go 27, PHP 28, Java 29 tests). `crates/sdkgen-cli/tests/emitters.rs` checks that
 every emitter is deterministic and exposes the expected public surface.
 
 | Feature | TypeScript | Rust |
@@ -22,6 +22,9 @@ every emitter is deterministic and exposes the expected public surface.
 | Error details | `status`, `errorCode`, `type`, `param`, `requestId`, `retryAfter`, `body` | same fields on `ApiError` |
 | Error codes | `ErrorCode.CARD_DECLINED` | `codes::CARD_DECLINED` |
 | Retries | 429/502/503/504 and network errors, exponential backoff with jitter, `Retry-After`, 8 s cap | same |
+| Slow endpoints | own default timeout (`timeout_ms` of a method); a timeout set on the client or the call wins | same |
+| Key still in use (409 `idempotency_key_in_use`) | retried with the same key; `AcmeOutcomeUnknownError` with `idempotencyKey` when it is still running after the last retry | `Error::OutcomeUnknown { idempotency_key, .. }` |
+| No answer (timeout, dropped connection) | `idempotencyKey` on `AcmeTimeoutError` and `AcmeConnectionError`, to repeat the call with | `error.idempotency_key()` |
 | Safe retries only | GET/HEAD/DELETE, and POST only with an idempotency key | same |
 | Auto idempotency key | `acme_<uuid>` per call, reused across its retries | same |
 | Caller key | `{ idempotencyKey: "order-42" }` | `.idempotency_key("order-42")` |
@@ -48,6 +51,9 @@ every emitter is deterministic and exposes the expected public surface.
 | Typed errors | `NotFoundError`, `RateLimitError`, ... extend `APIError` | `*Error` + `errors.Is(err, ErrNotFound)`, `KindOf(err)` | `NotFoundException`, ... extend `ApiException`, `ErrorKind::of()` | `ApiException` + `ErrorKind.of()` |
 | Error codes | `ErrorCode.CARD_DECLINED` | `ErrorCodeCardDeclined` | `ErrorCode::CARD_DECLINED` | `ErrorCode.CARD_DECLINED` |
 | Retries, safe retries, auto and caller idempotency key | same as TypeScript | same | same | same |
+| Slow endpoints | same as TypeScript | same | same | same |
+| Key still in use | `OutcomeUnknownError.idempotency_key` | `*OutcomeUnknownError` with `IdempotencyKey` | `OutcomeUnknownException::$idempotencyKey` | `OutcomeUnknownException.idempotencyKey()` |
+| No answer | `idempotency_key` on `APITimeoutError` and `APIConnectionError` | `IdempotencyKey` on `*TimeoutError` and `*ConnectionError` | `$idempotencyKey` on `TimeoutException` and `ConnectionException` | `idempotencyKey()` on `TimeoutException` and `ConnectionException` |
 | Per-call overrides | `request_options={"timeout", "max_retries", "headers", "idempotency_key"}` | `WithTimeout`, `WithMaxRetries`, `WithHeader`, `WithIdempotencyKey` | `new RequestOptions(timeout:, maxRetries:, headers:, idempotencyKey:)` | `RequestOptions.builder()` |
 | Pagination | iterate the page (`for` / `async for`) | `ListAutoPaging` (range over func) | `foreach` over the page | `for` over the page, `.stream()` |
 | Raw response | `.with_raw_response.<method>()` | `WithResponseInto(&response)` | `$client->getLastResponse()` | `RequestOptions.builder().onResponse(..)` |
@@ -69,7 +75,7 @@ every emitter is deterministic and exposes the expected public surface.
 ```
 
 What is the same: resource and method names (`payments.create`, `customers.addresses.list`), the secret and
-publishable clients, retry statuses, 30 s timeout, 2 retries and the 8 s backoff cap.
+publishable clients, retry statuses, 30 s default timeout, 2 retries and the 8 s backoff cap.
 
 ## Known gaps
 

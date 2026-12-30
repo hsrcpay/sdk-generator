@@ -4,12 +4,14 @@
 The tests drive it over HTTP:
 
     POST /__mock/reset              forget recorded requests and queued replies
-    POST /__mock/replies            queue replies: [{"status": 200, "body": {...}, "headers": {...}, "drop": false}]
+    POST /__mock/replies            queue replies: [{"status": 200, "body": {...}, "headers": {...}, "drop": false,
+                                "stall": false, "delay": 0}]
     GET  /__mock/seen               the recorded requests, oldest first
 
 Every other request is recorded and answered with the next queued reply (500 when none is queued). A reply with
-`"drop": true` closes the connection without an answer, which the SDKs see as a network failure. Each answer carries
-`x-request-id: req_<n>`, where n counts the recorded requests.
+`"drop": true` closes the connection without an answer, which the SDKs see as a network failure. One with
+`"stall": true` sends the headers and one byte of the body, then nothing until the client hangs up. `"delay"` waits that
+many seconds before the answer. Each answer carries `x-request-id: req_<n>`, where n counts the recorded requests.
 
 Usage: server.py [--port N]. Prints `listening on http://127.0.0.1:<port>` once it accepts connections.
 Standard library only.
@@ -21,6 +23,7 @@ import argparse
 import json
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, urlsplit
 
@@ -89,7 +92,20 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return
         headers = {"x-request-id": f"req_{count}", **reply.get("headers", {})}
-        self._send(int(reply.get("status", 200)), reply.get("body"), headers)
+        if reply.get("stall"):
+            self.wfile.write(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 100\r\n\r\n{")
+            self.connection.settimeout(10)
+            try:
+                self.rfile.read(1)
+            except OSError:
+                pass
+            self.close_connection = True
+            return
+        time.sleep(float(reply.get("delay", 0)))
+        try:
+            self._send(int(reply.get("status", 200)), reply.get("body"), headers)
+        except OSError:
+            self.close_connection = True  # the client gave up before the answer
 
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = _handle
 

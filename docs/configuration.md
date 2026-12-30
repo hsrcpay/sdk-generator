@@ -83,7 +83,7 @@ auth:
   prefix_window: 32             # how much of a key is searched for a prefix
 
 http:
-  timeout_ms: 30000             # per attempt
+  timeout_ms: 30000             # per attempt; `timeout_ms` of a method overrides it
   max_retries: 2
   retry_delay_ms: 500           # first backoff; doubles with jitter
   max_backoff_ms: 8000          # cap, also for Retry-After
@@ -99,6 +99,7 @@ idempotency:
   auto: false                   # create a key for every call whose method is listed; reuse it on retries
   key_prefix: idem_
   methods: [POST]
+  in_use_code: idempotency_key_in_use  # error.code of a 409: a request with the same key is still running
 
 errors:
   classes:                      # status → error class name (prefixed in TypeScript: AcmeNotFoundError)
@@ -119,7 +120,8 @@ webhooks:
   tolerance_seconds: 300
 
 extensions:
-  prefix: x-sdkgen-             # reads <prefix>sdk-name, <prefix>idempotent, <prefix>retry, <prefix>paginated
+  prefix: x-sdkgen-             # reads <prefix>sdk-name, <prefix>idempotent, <prefix>retry, <prefix>timeout-ms,
+                                # <prefix>paginated
 
 clients: []                     # default: one `Client` with every resource
 #  - name: Client
@@ -159,6 +161,7 @@ resources:
         operation: archiveCustomer
         idempotent: true                     # retried with the idempotency key
         retry: false                         # never retried
+        timeout_ms: 130000                   # per attempt, unless the caller sets a timeout
         empty_body: true                     # sends {}
         body_wrapper: customer               # { "customer": { ...fields } }
         omit_fields: [legacy_field]

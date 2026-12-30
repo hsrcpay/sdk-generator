@@ -43,6 +43,10 @@ func ok(data any) reply { return status(200, map[string]any{"data": data}) }
 
 func drop() reply { return reply{"status": 200, "drop": true} }
 
+func keyInUse() reply {
+	return status(409, map[string]any{"error": map[string]any{"type": "conflict", "code": "idempotency_key_in_use", "message": "still running"}})
+}
+
 func charge(id string) map[string]any {
 	return map[string]any{"id": id, "amount": 100, "currency": "USD", "status": "succeeded", "created_at": "2026-12-19T00:00:00Z"}
 }
@@ -289,6 +293,52 @@ func TestSendsTheCallersIdempotencyKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal(t, seen(t)[0].Headers["idempotency-key"], "order-42")
+}
+
+func TestRetriesAKeyThatIsStillInUseWithTheSameKey(t *testing.T) {
+	c := client(t)
+	queue(t, keyInUse(), ok(charge("ch_1")))
+	if _, err := c.Charges.Create(ctx, &acme.CreateChargeParams{Amount: 1, Currency: acme.CurrencyEur}); err != nil {
+		t.Fatal(err)
+	}
+	requests := seen(t)
+	equal(t, len(requests), 2)
+	equal(t, requests[1].Headers["idempotency-key"], requests[0].Headers["idempotency-key"])
+}
+
+func TestReportsAKeyThatStaysInUseAsAnUnknownOutcome(t *testing.T) {
+	c := client(t)
+	queue(t, keyInUse(), keyInUse(), keyInUse())
+	_, err := c.Charges.Create(ctx, &acme.CreateChargeParams{Amount: 1, Currency: acme.CurrencyEur})
+	var unknown *acme.OutcomeUnknownError
+	if !errors.As(err, &unknown) || errors.Is(err, acme.ErrConflict) {
+		t.Fatalf("want an OutcomeUnknownError, got %v", err)
+	}
+	requests := seen(t)
+	equal(t, len(requests), 3)
+	equal(t, unknown.IdempotencyKey, requests[0].Headers["idempotency-key"])
+	equal(t, unknown.Response.StatusCode, 409)
+	equal(t, acme.KindOf(err), acme.ErrorKindOutcomeUnknown)
+	equal(t, acme.IsRetryable(err), false)
+}
+
+func TestUsesTheTimeoutOfTheEndpointUnlessTheClientSetsOne(t *testing.T) {
+	slow := ok(charge("ch_1"))
+	slow["delay"] = 1.5
+	c := client(t)
+	queue(t, slow)
+	_, err := c.Charges.Capture(ctx, "ch_1")
+	var timeout *acme.TimeoutError
+	if !errors.As(err, &timeout) {
+		t.Fatalf("want a TimeoutError, got %v", err)
+	}
+	equal(t, timeout.IdempotencyKey, seen(t)[0].Headers["idempotency-key"])
+	equal(t, acme.KindOf(err), acme.ErrorKindTimeout)
+	c = client(t, acme.WithTimeout(10*time.Second))
+	queue(t, slow)
+	if _, err := c.Charges.Capture(ctx, "ch_1"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestNeverRetriesAnOperationMarkedNotRetryable(t *testing.T) {

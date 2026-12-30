@@ -294,9 +294,9 @@ impl<'a> Generator<'a> {
         client_exports.sort();
         out.push_str(&format!("pub use client::{{{}}};\n", client_exports.join(", ")));
         if api.errors.codes.is_empty() {
-            out.push_str("pub use error::{ApiError, Error, ErrorKind};\n");
+            out.push_str("pub use error::{ApiError, Error, ErrorKind, Timeout};\n");
         } else {
-            out.push_str("pub use error::{ApiError, Error, ErrorKind, codes};\n");
+            out.push_str("pub use error::{ApiError, Error, ErrorKind, Timeout, codes};\n");
         }
         out.push_str("pub use http::{Call, Paginator, Response, new_idempotency_key};\n");
         if api.auth.test_marker.is_some() {
@@ -570,6 +570,9 @@ impl<'a> Generator<'a> {
         }
         if !method.retry {
             chain.push(".no_retry()".into());
+        }
+        if let Some(timeout_ms) = method.timeout_ms {
+            chain.push(format!(".timeout_ms({timeout_ms})"));
         }
         let request = format!("Request::{verb}(&[{}]){}", segments.join(", "), chain.join(""));
         let line = format!("        {constructor}(self.http, {request})\n");

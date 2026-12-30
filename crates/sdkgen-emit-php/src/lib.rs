@@ -22,7 +22,7 @@ use sdkgen_core::emit::GENERATED_MARKER;
 use sdkgen_core::ir::{Api, Client, EnumDef, Field, Method, Model, Resource, Response, Role, TypeRef};
 use sdkgen_core::naming::{camel, pascal, sanitize, shouty};
 use sdkgen_core::pattern::{Dialect, request_patterns};
-use sdkgen_core::support::{error_classes, field_spec, input_spec, limit_blank_lines, php_literal};
+use sdkgen_core::support::{error_classes, field_spec, input_spec, limit_blank_lines, php_literal, seconds};
 use sdkgen_core::{EmitContext, Emitter, GeneratedFile};
 use serde_json::{Value, json};
 
@@ -41,6 +41,10 @@ const TEMPLATES: &[(&str, &str)] = &[
     ("src/Exception/BaseException.php", include_str!("../templates/src/Exception/BaseException.php")),
     ("src/Exception/ApiException.php", include_str!("../templates/src/Exception/ApiException.php")),
     ("src/Exception/ConnectionException.php", include_str!("../templates/src/Exception/ConnectionException.php")),
+    (
+        "src/Exception/OutcomeUnknownException.php",
+        include_str!("../templates/src/Exception/OutcomeUnknownException.php"),
+    ),
     ("src/Exception/TimeoutException.php", include_str!("../templates/src/Exception/TimeoutException.php")),
     ("src/Exception/ValidationException.php", include_str!("../templates/src/Exception/ValidationException.php")),
     (
@@ -274,10 +278,6 @@ impl<'a> Generator<'a> {
                 json!({ "name": exception_name(&c.name), "test": test, "doc": c.doc })
             })
             .collect();
-        let seconds = |ms: u64| {
-            let s = ms as f64 / 1000.0;
-            if s.fract() == 0.0 { format!("{s:.1}") } else { s.to_string() }
-        };
         let slug = &api.project.slug;
         Ok(json!({
             "header": self.header,
@@ -649,6 +649,9 @@ impl<'a> Generator<'a> {
         }
         if !method.retry {
             call.push("retry: false".into());
+        }
+        if let Some(timeout_ms) = method.timeout_ms {
+            call.push(format!("timeout: {}", seconds(timeout_ms)));
         }
         let mut out = doc_block(&doc, "    ");
         out.push_str(&format!("    public function {name}({}): {native_ret}\n    {{\n", args.join(", ")));

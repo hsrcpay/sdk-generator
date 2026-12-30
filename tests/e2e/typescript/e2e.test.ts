@@ -1,28 +1,35 @@
 // End-to-end test of the generated TypeScript SDK: a real HTTP server, the real fetch, every runtime feature.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
+import { createServer } from "node:net";
 import {
   AcmeApiError,
   AcmeClient,
+  AcmeConnectionError,
   AcmeInternalServerError,
   AcmeNotFoundError,
+  AcmeOutcomeUnknownError,
   AcmeRateLimitError,
+  AcmeTimeoutError,
   AcmeValidationError,
   API_VERSION,
   ErrorCode,
+  ErrorKind,
   WebhookSignatureError,
+  classifyError,
   constructWebhookEvent,
   verifyWebhookSignature,
 } from "./out/src/index";
 
 type Seen = { method: string; path: string; search: URLSearchParams; headers: Headers; body: unknown };
-type Reply = { status?: number; body?: unknown; headers?: Record<string, string> };
+type Reply = { status?: number; body?: unknown; headers?: Record<string, string>; delayMs?: number };
 
 let seen: Seen[] = [];
 let replies: Reply[] = [];
 let server: ReturnType<typeof Bun.serve>;
 
 const charge = (id: string) => ({ id, amount: 100, currency: "USD", status: "succeeded", created_at: "2026-12-19T00:00:00Z" });
+const keyInUse: Reply = { status: 409, body: { error: { type: "conflict", code: "idempotency_key_in_use", message: "still running" } } };
 const ok = (data: unknown, status = 200): Reply => ({ status, body: { data } });
 
 beforeAll(() => {
@@ -33,6 +40,7 @@ beforeAll(() => {
       const text = await request.text();
       seen.push({ method: request.method, path: url.pathname, search: url.searchParams, headers: request.headers, body: text ? JSON.parse(text) : undefined });
       const reply = replies.shift() ?? { status: 500, body: { error: "no reply queued" } };
+      if (reply.delayMs) await Bun.sleep(reply.delayMs);
       return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), {
         status: reply.status ?? 200,
         headers: { "content-type": "application/json", "x-request-id": `req_${seen.length}`, ...reply.headers },
@@ -141,6 +149,33 @@ describe("retries and idempotency", () => {
     expect(seen[0]!.headers.get("idempotency-key")).toBe("order-42");
   });
 
+  test("a key that is still in use is retried with the same key", async () => {
+    replies.push(keyInUse, ok(charge("ch_1"), 201));
+    expect((await client().charges.create({ amount: 100, currency: "USD" })).id).toBe("ch_1");
+    expect(seen).toHaveLength(2);
+    expect(seen[1]!.headers.get("idempotency-key")).toBe(seen[0]!.headers.get("idempotency-key"));
+  });
+
+  test("a key that stays in use is an unknown outcome, not a conflict", async () => {
+    replies.push(keyInUse, keyInUse, keyInUse);
+    const error = await client().charges.create({ amount: 100, currency: "USD" }).catch((e) => e);
+    expect(error).toBeInstanceOf(AcmeOutcomeUnknownError);
+    expect(error).not.toBeInstanceOf(AcmeApiError);
+    expect(error.idempotencyKey).toBe(seen[0]!.headers.get("idempotency-key"));
+    expect(error.cause.status).toBe(409);
+    expect(classifyError(error)).toEqual({ kind: ErrorKind.OUTCOME_UNKNOWN, retryable: false });
+    expect(seen).toHaveLength(3);
+  });
+
+  test("an endpoint has its own timeout, and a client timeout wins", async () => {
+    replies.push({ ...ok(charge("ch_1")), delayMs: 1500 }, { ...ok(charge("ch_1")), delayMs: 1500 });
+    const error = await client().charges.capture("ch_1").catch((e) => e);
+    expect(error).toBeInstanceOf(AcmeTimeoutError);
+    expect(error.idempotencyKey).toBe(seen[0]!.headers.get("idempotency-key"));
+    const patient = new AcmeClient({ apiKey: "sk_test_123", baseUrl: server.url.origin, timeoutMs: 10_000 });
+    expect((await patient.charges.capture("ch_1")).id).toBe("ch_1");
+  });
+
   test("an operation marked x-acme-retry: false is sent once", async () => {
     replies.push({ status: 503, body: { error: { type: "api_error", code: "unavailable", message: "down" } } });
     await expect(client().charges.capture("ch_1")).rejects.toBeInstanceOf(AcmeInternalServerError);
@@ -167,6 +202,40 @@ describe("retries and idempotency", () => {
     expect((await flaky.charges.retrieve("ch_1")).id).toBe("ch_1");
     expect(calls).toBe(2);
   });
+
+  for (const [mode, expected] of [["cut", AcmeConnectionError], ["stall", AcmeTimeoutError]] as const) {
+    test(`a body that breaks off (${mode}) is retried, then reported as an SDK error`, async () => {
+      const good = JSON.stringify({ data: charge("ch_1") });
+      let requests = 0;
+      let bad = 1;
+      const broken = createServer((socket) => {
+        socket.on("error", () => {});
+        socket.once("data", () => {
+          requests += 1;
+          const head = `HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: ${good.length}\r\nconnection: close\r\n\r\n`;
+          if (requests > bad) return void socket.end(head + good);
+          socket.write(head + good.slice(0, 8), () => {
+            if (mode === "cut") setTimeout(() => socket.destroy(), 20);
+          });
+        });
+      });
+      await new Promise<void>((resolve) => broken.listen(0, "127.0.0.1", resolve));
+      try {
+        const { port } = broken.address() as { port: number };
+        const acme = new AcmeClient({ apiKey: "sk_test_1", baseUrl: `http://127.0.0.1:${port}`, retryDelayMs: 1, maxRetries: 1, timeoutMs: 200 });
+        expect((await acme.charges.retrieve("ch_1")).id).toBe("ch_1");
+        expect(requests).toBe(2);
+        bad = Infinity;
+        const post = await acme.charges.create({ amount: 1, currency: "USD" }, { idempotencyKey: "order-42" }).catch((e) => e);
+        expect(post).toBeInstanceOf(expected);
+        expect(post.idempotencyKey).toBe("order-42");
+        expect(await acme.charges.retrieve("ch_1").catch((e) => e)).toBeInstanceOf(expected);
+        expect(requests).toBe(6);
+      } finally {
+        broken.close();
+      }
+    });
+  }
 });
 
 describe("errors", () => {

@@ -187,6 +187,8 @@ pub struct Method {
     pub idempotent: bool,
     /// The call may be retried (safe method, or idempotent). `false` when the operation opts out.
     pub retry: bool,
+    /// Default timeout of each attempt in milliseconds, when this call needs another one than `http.timeout_ms`.
+    pub timeout_ms: Option<u64>,
     /// Deprecation message.
     pub deprecated: Option<String>,
 }

@@ -24,13 +24,55 @@ pub enum Error {
     Api(Box<ApiError>),
     /// No usable response: DNS, socket or TLS failure.
     Connection(BoxError),
-    /// An attempt took longer than the timeout.
-    Timeout(Duration),
+    /// An attempt took longer than the timeout. Use [`Error::idempotency_key`] to repeat the call.
+    Timeout(Timeout),
+    /// The API is still working on an earlier request with this idempotency key, so nobody knows yet whether the call
+    /// went through. It is not a refusal: a new call without the key can apply the change twice. Repeat the call with
+    /// `.idempotency_key(..)` and this key to get the outcome.
+    OutcomeUnknown {
+        /// The key to repeat the call with.
+        idempotency_key: String,
+        /// The API's last answer.
+        source: Box<ApiError>,
+    },
     /// The API answered 2xx, but the body is not what this version of the SDK expects.
     Decode(BoxError),
     /// A webhook signature is missing, malformed, too old or does not match the payload and secret.
     WebhookSignature(String),
 }
+
+/// The timeout an attempt ran into. It reads as a [`Duration`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Timeout {
+    /// The timeout of the attempt.
+    pub duration: Duration,
+    /// The idempotency key the call was sent with, if any.
+    pub idempotency_key: Option<String>,
+}
+
+impl std::ops::Deref for Timeout {
+    type Target = Duration;
+
+    fn deref(&self) -> &Duration {
+        &self.duration
+    }
+}
+
+/// The source of an [`Error::Connection`] of a call that was sent with an idempotency key.
+#[derive(Debug)]
+pub(crate) struct KeyedFailure {
+    pub(crate) message: String,
+    pub(crate) idempotency_key: String,
+}
+
+impl fmt::Display for KeyedFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for KeyedFailure {}
 
 /// A non-2xx answer of the API: `{ "error": { "type", "code", "message", "param", "request_id" } }`.
 #[derive(Debug, Clone, PartialEq)]
@@ -91,6 +133,8 @@ pub enum ErrorKind {
     Network,
     /// An attempt exceeded the timeout.
     Timeout,
+    /// A request with the same idempotency key is still running. Repeat the call with that key only.
+    OutcomeUnknown,
     /// A 2xx body that this version of the SDK cannot read.
     ResponseMismatch,
     /// A webhook signature that does not verify.
@@ -115,6 +159,7 @@ impl Error {
             Error::Api(api) => api.kind(),
             Error::Connection(_) => ErrorKind::Network,
             Error::Timeout(_) => ErrorKind::Timeout,
+            Error::OutcomeUnknown { .. } => ErrorKind::OutcomeUnknown,
             Error::Decode(_) => ErrorKind::ResponseMismatch,
             Error::WebhookSignature(_) => ErrorKind::WebhookSignature,
         }
@@ -125,7 +170,21 @@ impl Error {
         match self {
             Error::Api(api) => RETRYABLE_STATUS.contains(&api.status),
             Error::Connection(_) | Error::Timeout(_) => true,
-            Error::Validation(_) | Error::Decode(_) | Error::WebhookSignature(_) => false,
+            Error::Validation(_)
+            | Error::OutcomeUnknown { .. }
+            | Error::Decode(_)
+            | Error::WebhookSignature(_) => false,
+        }
+    }
+
+    /// The idempotency key of a call that ended without an answer (timeout, connection failure, unknown outcome). The API
+    /// may have applied the call: repeat it with `.idempotency_key(..)` and this key, so it is not applied twice.
+    pub fn idempotency_key(&self) -> Option<&str> {
+        match self {
+            Error::Timeout(timeout) => timeout.idempotency_key.as_deref(),
+            Error::Connection(source) => source.downcast_ref::<KeyedFailure>().map(|e| e.idempotency_key.as_str()),
+            Error::OutcomeUnknown { idempotency_key, .. } => Some(idempotency_key),
+            _ => None,
         }
     }
 
@@ -176,6 +235,11 @@ impl fmt::Display for Error {
             Error::Api(api) => api.fmt(f),
             Error::Connection(source) => write!(f, "connection failed: {source}"),
             Error::Timeout(timeout) => write!(f, "request timed out after {}ms", timeout.as_millis()),
+            Error::OutcomeUnknown { idempotency_key, .. } => write!(
+                f,
+                "the outcome is not known yet: a request with idempotency key {idempotency_key} is still running; \
+                 repeat the call with the same key"
+            ),
             Error::Decode(source) => write!(f, "unexpected response body: {source}"),
             Error::WebhookSignature(message) => write!(f, "webhook signature: {message}"),
         }
@@ -199,6 +263,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Error::Connection(source) | Error::Decode(source) => Some(source.as_ref()),
+            Error::OutcomeUnknown { source, .. } => Some(source.as_ref()),
             _ => None,
         }
     }

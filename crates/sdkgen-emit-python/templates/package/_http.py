@@ -30,14 +30,14 @@ from urllib.parse import quote
 import httpx
 from typing_extensions import Literal, TypedDict
 
-from ._errors import APIConnectionError, APITimeoutError, ValidationError, make_api_error
+from ._errors import APIConnectionError, APIError, APITimeoutError, OutcomeUnknownError, ValidationError, make_api_error
 from ._validation import check, validate
 from ._version import VERSION
 
 T = TypeVar("T")
 
 DEFAULT_BASE_URL = {{ project.base_url | tojson }}
-#: Timeout of each attempt, in seconds.
+#: Timeout of each attempt, in seconds. Calls that need longer have their own.
 DEFAULT_TIMEOUT = {{ timeout_s }}
 DEFAULT_MAX_RETRIES = {{ http.max_retries }}
 #: Base delay of the exponential backoff, in seconds.
@@ -49,6 +49,8 @@ API_VERSION = {{ api_version.value | tojson }}
 USER_AGENT = f"{{ user_agent }}/{VERSION}"
 
 _RETRYABLE_STATUS = frozenset([{{ http.retry_statuses | join(", ") }}])
+#: `error.code` of the 409 that says a request with the same idempotency key is still running.
+_KEY_IN_USE = {{ idempotency.in_use_code | tojson }}
 #: Repeating these never changes the outcome beyond the first success (RFC 9110).
 _SAFE_TO_REPEAT = frozenset(["GET", "PUT", "DELETE"])
 _MAX_BACKOFF = {{ max_backoff_s }}
@@ -117,6 +119,8 @@ class Request:
     #: `False` turns retries off for this endpoint.
     retry: bool = True
     kind: Kind = "data"
+    #: Timeout of an endpoint that needs another one than the SDK default. A timeout set by the caller wins.
+    timeout: Optional[float] = None
 
 
 def path_param(value: str, name: str) -> str:
@@ -141,6 +145,7 @@ def prepare(
     idempotent: bool = False,
     retry: bool = True,
     kind: Kind = "data",
+    timeout: Optional[float] = None,
 ) -> Request:
     """Validates the arguments of a call and splits them into query and body."""
     given = {k: v for k, v in params.items() if v is not NOT_GIVEN}
@@ -154,7 +159,7 @@ def prepare(
     if body is NOT_GIVEN:
         if body_part or empty_body:
             payload = {body_wrapper: body_part} if body_wrapper else body_part
-    return Request(method, path, query_part, payload, idempotent, retry, kind)
+    return Request(method, path, query_part, payload, idempotent, retry, kind, timeout)
 
 
 @dataclass
@@ -222,15 +227,14 @@ class _Transport:
 {% endif %}
         default_headers: Optional[Mapping[str, str]],
     ) -> None:
-        timeout = DEFAULT_TIMEOUT if timeout is None else timeout
         max_retries = DEFAULT_MAX_RETRIES if max_retries is None else max_retries
-        if timeout <= 0:
+        if timeout is not None and timeout <= 0:
             raise ValidationError("client arguments", ["timeout must be greater than zero"])
         if not isinstance(max_retries, int) or isinstance(max_retries, bool) or max_retries < 0:
             raise ValidationError("client arguments", ["max_retries must be a non-negative integer"])
         self.api_key = api_key
         self.base_url = (base_url or DEFAULT_BASE_URL).rstrip("/")
-        self.timeout = float(timeout)
+        self.timeout = None if timeout is None else float(timeout)
         self.max_retries = max_retries
         self.retry_delay = DEFAULT_RETRY_DELAY if retry_delay is None else retry_delay
 {% if api_version.header %}
@@ -278,9 +282,27 @@ class _Transport:
         delay = self.retry_delay * (2.0**attempt) + random.random() * self.retry_delay
         return min(delay, _MAX_BACKOFF)
 
-    def should_retry(self, response: httpx.Response, attempt: int, retries: int) -> Optional[float]:
+    def timeout_for(self, request: Request, options: RequestOptions) -> float:
+        if "timeout" in options:
+            return options["timeout"]
+        if self.timeout is not None:
+            return self.timeout
+        return DEFAULT_TIMEOUT if request.timeout is None else request.timeout
+
+    def outcome_unknown(self, response: httpx.Response, key: Optional[str]) -> Optional[OutcomeUnknownError]:
+        """The error to raise when a request with this call's idempotency key is still running, else `None`."""
+        if key is None or response.status_code != 409:
+            return None
+        try:
+            self.parse(response)
+        except APIError as error:
+            if error.error_code == _KEY_IN_USE:
+                return OutcomeUnknownError(key, error)
+        return None
+
+    def should_retry(self, response: httpx.Response, attempt: int, retries: int, key_in_use: bool) -> Optional[float]:
         """The wait before the next attempt, or `None` when the response is final."""
-        if response.status_code not in _RETRYABLE_STATUS or attempt >= retries:
+        if not (key_in_use or response.status_code in _RETRYABLE_STATUS) or attempt >= retries:
             return None
         retry_after = _retry_after(response)
         # A wait longer than the backoff cap (planned maintenance) is reported instead of slept through.
@@ -296,7 +318,7 @@ class _Transport:
             "params": _encode_query(request.query),
             "headers": self.headers(request, key, options),
             "content": content,
-            "timeout": options.get("timeout", self.timeout),
+            "timeout": self.timeout_for(request, options),
         }
 
     def parse(self, response: httpx.Response) -> Tuple[Any, Optional[str]]:
@@ -328,10 +350,10 @@ class _Transport:
 {% endif %}
 
     @staticmethod
-    def connection_error(error: httpx.HTTPError, timeout: float) -> APIConnectionError:
+    def connection_error(error: httpx.HTTPError, timeout: float, key: Optional[str]) -> APIConnectionError:
         if isinstance(error, httpx.TimeoutException):
-            return APITimeoutError(timeout)
-        return APIConnectionError(str(error) or type(error).__name__)
+            return APITimeoutError(timeout, key)
+        return APIConnectionError(str(error) or type(error).__name__, key)
 
 
 class _PageBase(Generic[T]):
@@ -436,12 +458,15 @@ class SyncHttpClient(_Transport):
                 response = self._client.request(**args)
             except httpx.HTTPError as error:
                 if attempt >= retries:
-                    raise self.connection_error(error, args["timeout"]) from error
+                    raise self.connection_error(error, args["timeout"], key) from error
                 time.sleep(self.backoff(attempt, None))
                 attempt += 1
                 continue
-            wait = self.should_retry(response, attempt, retries)
+            unknown = self.outcome_unknown(response, key)
+            wait = self.should_retry(response, attempt, retries, unknown is not None)
             if wait is None:
+                if unknown is not None:
+                    raise unknown from unknown.api_error
                 return response
             time.sleep(wait)
             attempt += 1
@@ -489,12 +514,15 @@ class AsyncHttpClient(_Transport):
                 response = await self._client.request(**args)
             except httpx.HTTPError as error:
                 if attempt >= retries:
-                    raise self.connection_error(error, args["timeout"]) from error
+                    raise self.connection_error(error, args["timeout"], key) from error
                 await asyncio.sleep(self.backoff(attempt, None))
                 attempt += 1
                 continue
-            wait = self.should_retry(response, attempt, retries)
+            unknown = self.outcome_unknown(response, key)
+            wait = self.should_retry(response, attempt, retries, unknown is not None)
             if wait is None:
+                if unknown is not None:
+                    raise unknown from unknown.api_error
                 return response
             await asyncio.sleep(wait)
             attempt += 1

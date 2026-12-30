@@ -91,7 +91,12 @@ const (
 {% endif %}
 
 // ConnectionError means the request never produced a usable HTTP response (DNS, socket, TLS, malformed body).
-type ConnectionError struct{ Err error }
+type ConnectionError struct {
+	Err error
+	// IdempotencyKey is the key the call was sent with, if any. The API may have applied the call: repeat it with
+	// WithIdempotencyKey(err.IdempotencyKey), so it is not applied twice.
+	IdempotencyKey string
+}
 
 func (e *ConnectionError) Error() string { return "{{ project.slug }}: connection failed: " + e.Err.Error() }
 func (e *ConnectionError) Unwrap() error { return e.Err }
@@ -100,12 +105,29 @@ func (e *ConnectionError) Unwrap() error { return e.Err }
 type TimeoutError struct {
 	Timeout time.Duration
 	Err     error
+	// IdempotencyKey is the key the call was sent with, if any. The API may have applied the call: repeat it with
+	// WithIdempotencyKey(err.IdempotencyKey), so it is not applied twice.
+	IdempotencyKey string
 }
 
 func (e *TimeoutError) Error() string {
 	return fmt.Sprintf("{{ project.slug }}: request timed out after %s", e.Timeout)
 }
 func (e *TimeoutError) Unwrap() error { return e.Err }
+
+// OutcomeUnknownError means the API is still working on an earlier request with this idempotency key, so nobody knows yet
+// whether the call went through. It is not a refusal: a new call without the key can apply the change twice. Repeat the
+// call with WithIdempotencyKey(err.IdempotencyKey) to get the outcome.
+type OutcomeUnknownError struct {
+	IdempotencyKey string
+	// Response is the API's last answer. It is not unwrapped, so errors.Is(err, ErrConflict) stays false.
+	Response *Error
+}
+
+func (e *OutcomeUnknownError) Error() string {
+	return "{{ project.slug }}: the outcome is not known yet: a request with idempotency key " + e.IdempotencyKey +
+		" is still running; repeat the call with the same key"
+}
 
 // ValidationError is returned before any request is sent when the arguments violate the API contract.
 type ValidationError struct {
@@ -137,6 +159,8 @@ const (
 	ErrorKindServer           ErrorKind = "server"
 	ErrorKindNetwork          ErrorKind = "network"
 	ErrorKindTimeout          ErrorKind = "timeout"
+	// ErrorKindOutcomeUnknown: a request with the same idempotency key is still running. Repeat the call with that key only.
+	ErrorKindOutcomeUnknown   ErrorKind = "outcome_unknown"
 	ErrorKindWebhookSignature ErrorKind = "webhook_signature"
 	ErrorKindUnknown          ErrorKind = "unknown"
 )
@@ -146,6 +170,7 @@ func KindOf(err error) ErrorKind {
 	var api *Error
 	var timeout *TimeoutError
 	var connection *ConnectionError
+	var unknown *OutcomeUnknownError
 	var validation *ValidationError
 	var webhook *WebhookSignatureError
 	switch {
@@ -155,6 +180,8 @@ func KindOf(err error) ErrorKind {
 		return ErrorKindTimeout
 	case errors.As(err, &connection):
 		return ErrorKindNetwork
+	case errors.As(err, &unknown):
+		return ErrorKindOutcomeUnknown
 	case errors.As(err, &validation):
 		return ErrorKindValidation
 	case errors.As(err, &webhook):

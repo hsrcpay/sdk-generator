@@ -70,11 +70,38 @@ export class {{ prefix }}{{ e.name }} extends {{ prefix }}ApiError {}
 
 {% endfor %}
 /** The request never produced a usable HTTP response (DNS, socket, TLS, malformed body). */
-export class {{ prefix }}ConnectionError extends {{ prefix }}Error {}
+export class {{ prefix }}ConnectionError extends {{ prefix }}Error {
+  /**
+   * The idempotency key the call was sent with, if any. The API may have applied the call: repeat it with
+   * `idempotencyKey: error.idempotencyKey`, so it is not applied twice.
+   */
+  readonly idempotencyKey: string | undefined;
+
+  constructor(message: string, options?: { cause?: unknown; idempotencyKey?: string }) {
+    super(message, options);
+    this.idempotencyKey = options?.idempotencyKey;
+  }
+}
 
 export class {{ prefix }}TimeoutError extends {{ prefix }}ConnectionError {
-  constructor(timeoutMs: number) {
-    super(`Request timed out after ${timeoutMs}ms`);
+  constructor(timeoutMs: number, idempotencyKey?: string) {
+    super(`Request timed out after ${timeoutMs}ms`, { idempotencyKey });
+  }
+}
+
+/**
+ * The API is still working on an earlier request with this idempotency key, so nobody knows yet whether the call went
+ * through. It is not a refusal: a new call without the key can apply the change twice. Repeat the call with
+ * `idempotencyKey: error.idempotencyKey` to get the outcome.
+ */
+export class {{ prefix }}OutcomeUnknownError extends {{ prefix }}Error {
+  readonly idempotencyKey: string;
+  /** The API's last answer. */
+  declare readonly cause: {{ prefix }}ApiError;
+
+  constructor(idempotencyKey: string, cause: {{ prefix }}ApiError) {
+    super(`The outcome is not known yet: a request with idempotency key ${idempotencyKey} is still running. Repeat the call with the same key.`, { cause });
+    this.idempotencyKey = idempotencyKey;
   }
 }
 

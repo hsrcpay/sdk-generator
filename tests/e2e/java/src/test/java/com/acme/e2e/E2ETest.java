@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.acme.AcmeClient;
@@ -17,10 +18,12 @@ import com.acme.ErrorKind;
 import com.acme.InternalServerException;
 import com.acme.KeyKind;
 import com.acme.NotFoundException;
+import com.acme.OutcomeUnknownException;
 import com.acme.Page;
 import com.acme.RateLimitException;
 import com.acme.RequestOptions;
 import com.acme.ResponseInfo;
+import com.acme.TimeoutException;
 import com.acme.ValidationException;
 import com.acme.Webhook;
 import com.acme.WebhookSignatureException;
@@ -89,6 +92,11 @@ class E2ETest {
 
     private static Map<String, Object> ok(Object data) {
         return reply(200, Map.of("data", data));
+    }
+
+    private static Map<String, Object> keyInUse() {
+        return reply(409, Map.of("error",
+                Map.of("type", "conflict", "code", "idempotency_key_in_use", "message", "still running")));
     }
 
     private static Map<String, Object> charge(String id) {
@@ -270,6 +278,39 @@ class E2ETest {
     }
 
     @Test
+    void retriesAKeyThatIsStillInUseWithTheSameKey() throws Exception {
+        queue(keyInUse(), ok(charge("ch_1")));
+        client().charges().create(CreateChargeParams.builder().amount(1).currency(Currency.EUR).build());
+        List<JsonNode> requests = seen();
+        assertEquals(2, requests.size());
+        assertEquals(requests.get(0).get("headers").get("idempotency-key"), requests.get(1).get("headers").get("idempotency-key"));
+    }
+
+    @Test
+    void reportsAKeyThatStaysInUseAsAnUnknownOutcome() throws Exception {
+        queue(keyInUse(), keyInUse(), keyInUse());
+        OutcomeUnknownException error = assertThrows(OutcomeUnknownException.class,
+                () -> client().charges().create(CreateChargeParams.builder().amount(1).currency(Currency.EUR).build()));
+        List<JsonNode> requests = seen();
+        assertEquals(3, requests.size());
+        assertEquals(requests.get(0).get("headers").get("idempotency-key").asText(), error.idempotencyKey());
+        assertEquals(409, ((ApiException) error.getCause()).status());
+        assertEquals(ErrorKind.OUTCOME_UNKNOWN, ErrorKind.of(error));
+        assertFalse(ErrorKind.isRetryable(error));
+    }
+
+    @Test
+    void usesTheTimeoutOfTheEndpointUnlessTheClientSetsOne() throws Exception {
+        Map<String, Object> slow = new java.util.HashMap<>(ok(charge("ch_1")));
+        slow.put("delay", 1.5);
+        queue(slow, slow);
+        TimeoutException error = assertThrows(TimeoutException.class, () -> client().charges().capture("ch_1"));
+        assertEquals(seen().get(0).get("headers").get("idempotency-key").asText(), error.idempotencyKey().orElseThrow());
+        AcmeClient patient = AcmeClient.builder().apiKey("sk_test_123").baseUrl(MOCK).timeout(Duration.ofSeconds(10)).build();
+        assertEquals("ch_1", patient.charges().capture("ch_1").id());
+    }
+
+    @Test
     void neverRetriesAnOperationMarkedNotRetryable() throws Exception {
         queue(reply(503, Map.of("error", Map.of("type", "api_error", "code", "unavailable", "message", "down"))), ok(charge("ch_1")));
         InternalServerException error = assertThrows(InternalServerException.class, () -> client().charges().capture("ch_1"));
@@ -301,6 +342,20 @@ class E2ETest {
         ConnectionException error = assertThrows(ConnectionException.class, () -> client.charges().retrieve("ch_1"));
         assertEquals(ErrorKind.NETWORK, ErrorKind.of(error));
         assertTrue(ErrorKind.isRetryable(error));
+    }
+
+    @Test
+    void timesOutWhenTheBodyStalls() throws Exception {
+        Map<String, Object> stall = Map.of("stall", true);
+        AcmeClient client = AcmeClient.builder().apiKey("sk_test_123").baseUrl(MOCK).retryDelay(Duration.ofMillis(1))
+                .timeout(Duration.ofMillis(300)).maxRetries(1).build();
+        queue(stall, ok(charge("ch_1")));
+        assertEquals("ch_1", assertTimeoutPreemptively(Duration.ofSeconds(5), () -> client.charges().retrieve("ch_1")).id());
+        queue(stall, stall);
+        TimeoutException error = assertThrows(TimeoutException.class,
+                () -> assertTimeoutPreemptively(Duration.ofSeconds(5), () -> client.charges().retrieve("ch_1")));
+        assertEquals(ErrorKind.TIMEOUT, ErrorKind.of(error));
+        assertEquals(4, seen().size());
     }
 
     @Test

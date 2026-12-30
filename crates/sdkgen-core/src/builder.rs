@@ -653,6 +653,7 @@ impl<'a> Builder<'a> {
         let safe = matches!(http_method.as_str(), "GET" | "HEAD" | "OPTIONS" | "PUT" | "DELETE");
         let retry =
             def.retry.or_else(|| self.extension(op, "retry").and_then(Value::as_bool)).unwrap_or(safe || idempotent);
+        let timeout_ms = def.timeout_ms.or_else(|| self.extension(op, "timeout-ms").and_then(Value::as_u64));
         Ok(Method {
             name: name.to_owned(),
             doc,
@@ -670,6 +671,7 @@ impl<'a> Builder<'a> {
             response,
             idempotent,
             retry,
+            timeout_ms,
             deprecated,
         })
     }

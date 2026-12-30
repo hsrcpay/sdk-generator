@@ -130,7 +130,8 @@
         "key_prefix": "idem_",
         "methods": [
           "POST"
-        ]
+        ],
+        "in_use_code": "idempotency_key_in_use"
       }
     },
     "errors": {
@@ -701,6 +702,11 @@
           "default": [
             "POST"
           ]
+        },
+        "in_use_code": {
+          "description": "`error.code` of the 409 that says a request with the same key is still running. The SDKs wait and repeat the\ncall with the same key, and report an unknown outcome when it is still running after the last retry. Empty:\nthat answer is a plain conflict.",
+          "type": "string",
+          "default": "idempotency_key_in_use"
         }
       },
       "additionalProperties": false
@@ -990,6 +996,15 @@
             "boolean",
             "null"
           ],
+          "default": null
+        },
+        "timeout_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
           "default": null
         },
         "body_wrapper": {

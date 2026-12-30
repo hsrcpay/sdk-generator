@@ -33,6 +33,8 @@ const (
 	defaultMaxRetries = {{ http.max_retries }}
 	defaultRetryDelay = {{ http.retry_delay_ms }} * time.Millisecond
 	maxBackoff        = {{ http.max_backoff_ms }} * time.Millisecond
+	// keyInUse is the `error.code` of the 409 that says a request with the same idempotency key is still running.
+	keyInUse = {{ idempotency.in_use_code | tojson }}
 )
 
 var retryableStatus = map[int]bool{ {%- for s in http.retry_statuses %}{{ s }}: true{% if not loop.last %}, {% endif %}{% endfor -%} }
@@ -51,6 +53,7 @@ type Option func(*settings)
 type settings struct {
 	baseURL        string
 	timeout        time.Duration
+	timeoutSet     bool // false: the endpoint's own timeout or defaultTimeout
 	maxRetries     int
 	retryDelay     time.Duration
 {% if api_version.header %}
@@ -67,9 +70,9 @@ func WithBaseURL(baseURL string) Option {
 	return func(s *settings) { s.baseURL = strings.TrimRight(baseURL, "/") }
 }
 
-// WithTimeout sets the timeout of each attempt. Default: {{ http.timeout_ms }} ms.
+// WithTimeout sets the timeout of each attempt. Default: {{ http.timeout_ms }} ms, longer for the calls that need it.
 func WithTimeout(timeout time.Duration) Option {
-	return func(s *settings) { s.timeout = timeout }
+	return func(s *settings) { s.timeout, s.timeoutSet = timeout, true }
 }
 
 // WithMaxRetries sets how many times a failed call is repeated when that is safe. Default: {{ http.max_retries }}. 0 turns
@@ -146,7 +149,6 @@ type httpClient struct {
 func newHTTPClient(apiKey string, opts []Option) (*httpClient, error) {
 	s := settings{
 		baseURL:    DefaultBaseURL,
-		timeout:    defaultTimeout,
 		maxRetries: defaultMaxRetries,
 		retryDelay: defaultRetryDelay,
 {% if api_version.header %}
@@ -157,7 +159,7 @@ func newHTTPClient(apiKey string, opts []Option) (*httpClient, error) {
 	for _, opt := range opts {
 		opt(&s)
 	}
-	if s.timeout <= 0 {
+	if s.timeoutSet && s.timeout <= 0 {
 		return nil, &ValidationError{Label: "client options", Issues: []string{"timeout must be greater than zero"}}
 	}
 	if s.maxRetries < 0 {
@@ -175,6 +177,8 @@ type request struct {
 	hasBody    bool
 	idempotent bool
 	noRetry    bool
+	// timeoutMS is the timeout of an endpoint that needs another one than the SDK default. WithTimeout wins.
+	timeoutMS int64
 }
 
 // pathFor fills the `{}` placeholders of a path with escaped, non-empty segments.
@@ -321,6 +325,12 @@ func (h *httpClient) send(ctx context.Context, r *request, opts []Option) (*Resp
 	// One key for every attempt, so a retried call is applied once.
 	key := h.idempotencyKey(r, s)
 	retries := h.retries(r, key, s)
+	if !s.timeoutSet {
+		s.timeout = defaultTimeout
+		if r.timeoutMS > 0 {
+			s.timeout = time.Duration(r.timeoutMS) * time.Millisecond
+		}
+	}
 	var payload []byte
 	if r.hasBody {
 		var err error
@@ -346,7 +356,13 @@ func (h *httpClient) send(ctx context.Context, r *request, opts []Option) (*Resp
 			}
 			continue
 		}
-		if retryableStatus[res.StatusCode] && attempt < retries {
+		var unknown *OutcomeUnknownError
+		if key != "" && keyInUse != "" && res.StatusCode == http.StatusConflict {
+			if apiErr := newAPIError(res); apiErr.Code == keyInUse {
+				unknown = &OutcomeUnknownError{IdempotencyKey: key, Response: apiErr}
+			}
+		}
+		if (retryableStatus[res.StatusCode] || unknown != nil) && attempt < retries {
 			retryAfter := parseRetryAfter(res.Header)
 			// A wait longer than the backoff cap (planned maintenance) is reported instead of slept through.
 			if retryAfter == nil || *retryAfter <= maxBackoff {
@@ -358,6 +374,9 @@ func (h *httpClient) send(ctx context.Context, r *request, opts []Option) (*Resp
 		}
 		if s.responseInto != nil {
 			*s.responseInto = *res
+		}
+		if unknown != nil {
+			return nil, unknown
 		}
 		if res.StatusCode < 200 || res.StatusCode > 299 {
 			return nil, newAPIError(res)
@@ -395,17 +414,17 @@ func (h *httpClient) attempt(ctx context.Context, r *request, s settings, key, t
 	res, err := s.httpClient.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil {
-			return nil, &TimeoutError{Timeout: s.timeout, Err: err}
+			return nil, &TimeoutError{Timeout: s.timeout, Err: err, IdempotencyKey: key}
 		}
-		return nil, &ConnectionError{Err: err}
+		return nil, &ConnectionError{Err: err, IdempotencyKey: key}
 	}
 	defer res.Body.Close()
 	data, err := io.ReadAll(res.Body)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, &TimeoutError{Timeout: s.timeout, Err: err}
+			return nil, &TimeoutError{Timeout: s.timeout, Err: err, IdempotencyKey: key}
 		}
-		return nil, &ConnectionError{Err: err}
+		return nil, &ConnectionError{Err: err, IdempotencyKey: key}
 	}
 	return &Response{StatusCode: res.StatusCode, Header: res.Header, RequestID: res.Header.Get({{ http.request_id_header | tojson }}), Body: data}, nil
 }

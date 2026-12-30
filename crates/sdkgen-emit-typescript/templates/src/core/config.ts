@@ -3,7 +3,6 @@ import { HttpClient, type FetchLike } from "./http";
 import { KeyKind, detectKeyKind, isBrowserLike } from "./key";
 
 export const DEFAULT_BASE_URL = {{ project.base_url | tojson }};
-export const DEFAULT_TIMEOUT_MS = {{ http.timeout_ms_ts }};
 export const DEFAULT_MAX_RETRIES = {{ http.max_retries }};
 export const DEFAULT_RETRY_DELAY_MS = {{ http.retry_delay_ms }};
 {% if api_version.header %}
@@ -17,6 +16,7 @@ export const SDK_VERSION = typeof __SDK_VERSION__ === "string" ? __SDK_VERSION__
 
 export type BaseClientOptions = {
   baseUrl?: string;
+  /** Timeout of each attempt in milliseconds. Default: {{ http.timeout_ms_ts }}, longer for the calls that need it. */
   timeoutMs?: number;
   maxRetries?: number;
   /** Base delay of the retry backoff in milliseconds. */
@@ -87,9 +87,9 @@ export function createHttpClient(
   }
 {% endif %}
 
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const { timeoutMs } = options;
   const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
-  if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) throw new TypeError("timeoutMs must be a positive integer");
+  if (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || timeoutMs <= 0)) throw new TypeError("timeoutMs must be a positive integer");
   if (!Number.isInteger(maxRetries) || maxRetries < 0) throw new TypeError("maxRetries must be a non-negative integer");
 
   return new HttpClient({
