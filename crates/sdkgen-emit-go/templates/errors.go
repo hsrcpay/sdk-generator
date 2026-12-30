@@ -91,7 +91,12 @@ const (
 {% endif %}
 
 // ConnectionError means the request never produced a usable HTTP response (DNS, socket, TLS, malformed body).
-type ConnectionError struct{ Err error }
+type ConnectionError struct {
+	Err error
+	// IdempotencyKey is the key the call was sent with, if any. The API may have applied the call: repeat it with
+	// WithIdempotencyKey(err.IdempotencyKey), so it is not applied twice.
+	IdempotencyKey string
+}
 
 func (e *ConnectionError) Error() string { return "{{ project.slug }}: connection failed: " + e.Err.Error() }
 func (e *ConnectionError) Unwrap() error { return e.Err }
@@ -100,6 +105,9 @@ func (e *ConnectionError) Unwrap() error { return e.Err }
 type TimeoutError struct {
 	Timeout time.Duration
 	Err     error
+	// IdempotencyKey is the key the call was sent with, if any. The API may have applied the call: repeat it with
+	// WithIdempotencyKey(err.IdempotencyKey), so it is not applied twice.
+	IdempotencyKey string
 }
 
 func (e *TimeoutError) Error() string {

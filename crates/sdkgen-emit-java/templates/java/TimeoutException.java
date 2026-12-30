@@ -9,4 +9,8 @@ public final class TimeoutException extends ConnectionException {
     public TimeoutException(String message, Throwable cause) {
         super(message, cause);
     }
+
+    public TimeoutException(String message, Throwable cause, String idempotencyKey) {
+        super(message, cause, idempotencyKey);
+    }
 }

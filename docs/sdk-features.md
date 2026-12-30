@@ -24,6 +24,7 @@ every emitter is deterministic and exposes the expected public surface.
 | Retries | 429/502/503/504 and network errors, exponential backoff with jitter, `Retry-After`, 8 s cap | same |
 | Slow endpoints | own default timeout (`timeout_ms` of a method); a timeout set on the client or the call wins | same |
 | Key still in use (409 `idempotency_key_in_use`) | retried with the same key; `AcmeOutcomeUnknownError` with `idempotencyKey` when it is still running after the last retry | `Error::OutcomeUnknown { idempotency_key, .. }` |
+| No answer (timeout, dropped connection) | `idempotencyKey` on `AcmeTimeoutError` and `AcmeConnectionError`, to repeat the call with | `error.idempotency_key()` |
 | Safe retries only | GET/HEAD/DELETE, and POST only with an idempotency key | same |
 | Auto idempotency key | `acme_<uuid>` per call, reused across its retries | same |
 | Caller key | `{ idempotencyKey: "order-42" }` | `.idempotency_key("order-42")` |
@@ -52,6 +53,7 @@ every emitter is deterministic and exposes the expected public surface.
 | Retries, safe retries, auto and caller idempotency key | same as TypeScript | same | same | same |
 | Slow endpoints | same as TypeScript | same | same | same |
 | Key still in use | `OutcomeUnknownError.idempotency_key` | `*OutcomeUnknownError` with `IdempotencyKey` | `OutcomeUnknownException::$idempotencyKey` | `OutcomeUnknownException.idempotencyKey()` |
+| No answer | `idempotency_key` on `APITimeoutError` and `APIConnectionError` | `IdempotencyKey` on `*TimeoutError` and `*ConnectionError` | `$idempotencyKey` on `TimeoutException` and `ConnectionException` | `idempotencyKey()` on `TimeoutException` and `ConnectionException` |
 | Per-call overrides | `request_options={"timeout", "max_retries", "headers", "idempotency_key"}` | `WithTimeout`, `WithMaxRetries`, `WithHeader`, `WithIdempotencyKey` | `new RequestOptions(timeout:, maxRetries:, headers:, idempotencyKey:)` | `RequestOptions.builder()` |
 | Pagination | iterate the page (`for` / `async for`) | `ListAutoPaging` (range over func) | `foreach` over the page | `for` over the page, `.stream()` |
 | Raw response | `.with_raw_response.<method>()` | `WithResponseInto(&response)` | `$client->getLastResponse()` | `RequestOptions.builder().onResponse(..)` |

@@ -15,7 +15,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::error::{ApiError, Error, RETRYABLE_STATUS};
+use crate::error::{ApiError, Error, KeyedFailure, RETRYABLE_STATUS, Timeout};
 use crate::types::Page;
 
 /// Longest wait between two attempts. A longer `Retry-After` is not waited for; the error is returned instead.
@@ -369,7 +369,15 @@ impl HttpClient {
         }
 
         let failure = |error: reqwest::Error| {
-            if error.is_timeout() { Error::Timeout(timeout) } else { Error::Connection(describe(&error).into()) }
+            let idempotency_key = idempotency_key.map(str::to_owned);
+            if error.is_timeout() {
+                return Error::Timeout(Timeout { duration: timeout, idempotency_key });
+            }
+            let message = describe(&error);
+            Error::Connection(match idempotency_key {
+                Some(idempotency_key) => Box::new(KeyedFailure { message, idempotency_key }),
+                None => message.into(),
+            })
         };
 
         let response = builder.send().await.map_err(failure)?;

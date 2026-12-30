@@ -350,10 +350,10 @@ class _Transport:
 {% endif %}
 
     @staticmethod
-    def connection_error(error: httpx.HTTPError, timeout: float) -> APIConnectionError:
+    def connection_error(error: httpx.HTTPError, timeout: float, key: Optional[str]) -> APIConnectionError:
         if isinstance(error, httpx.TimeoutException):
-            return APITimeoutError(timeout)
-        return APIConnectionError(str(error) or type(error).__name__)
+            return APITimeoutError(timeout, key)
+        return APIConnectionError(str(error) or type(error).__name__, key)
 
 
 class _PageBase(Generic[T]):
@@ -458,7 +458,7 @@ class SyncHttpClient(_Transport):
                 response = self._client.request(**args)
             except httpx.HTTPError as error:
                 if attempt >= retries:
-                    raise self.connection_error(error, args["timeout"]) from error
+                    raise self.connection_error(error, args["timeout"], key) from error
                 time.sleep(self.backoff(attempt, None))
                 attempt += 1
                 continue
@@ -514,7 +514,7 @@ class AsyncHttpClient(_Transport):
                 response = await self._client.request(**args)
             except httpx.HTTPError as error:
                 if attempt >= retries:
-                    raise self.connection_error(error, args["timeout"]) from error
+                    raise self.connection_error(error, args["timeout"], key) from error
                 await asyncio.sleep(self.backoff(attempt, None))
                 attempt += 1
                 continue

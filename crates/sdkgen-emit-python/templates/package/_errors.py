@@ -71,12 +71,18 @@ class {{ e.name }}(APIError):
 class APIConnectionError({{ prefix }}Error):
     """The request never produced a usable HTTP response (DNS, socket, TLS, malformed body)."""
 
+    def __init__(self, message: str, idempotency_key: Optional[str] = None) -> None:
+        super().__init__(message)
+        #: The idempotency key the call was sent with, if any. The API may have applied the call: repeat it with
+        #: `request_options={"idempotency_key": error.idempotency_key}`, so it is not applied twice.
+        self.idempotency_key = idempotency_key
+
 
 class APITimeoutError(APIConnectionError):
     """An attempt took longer than the timeout."""
 
-    def __init__(self, timeout: float) -> None:
-        super().__init__(f"Request timed out after {timeout}s")
+    def __init__(self, timeout: float, idempotency_key: Optional[str] = None) -> None:
+        super().__init__(f"Request timed out after {timeout}s", idempotency_key)
         self.timeout = timeout
 
 

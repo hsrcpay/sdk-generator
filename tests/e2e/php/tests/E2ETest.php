@@ -311,6 +311,7 @@ final class E2ETest extends TestCase
             self::fail('no exception');
         } catch (TimeoutException $error) {
             self::assertSame(ErrorKind::TIMEOUT, ErrorKind::of($error));
+            self::assertSame(self::seen()[0]['headers']['idempotency-key'], $error->idempotencyKey);
         }
         self::assertSame('ch_1', self::client(['timeout' => 10])->charges->capture('ch_1')['id']);
     }

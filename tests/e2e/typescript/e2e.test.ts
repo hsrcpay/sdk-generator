@@ -169,7 +169,9 @@ describe("retries and idempotency", () => {
 
   test("an endpoint has its own timeout, and a client timeout wins", async () => {
     replies.push({ ...ok(charge("ch_1")), delayMs: 1500 }, { ...ok(charge("ch_1")), delayMs: 1500 });
-    expect(await client().charges.capture("ch_1").catch((e) => e)).toBeInstanceOf(AcmeTimeoutError);
+    const error = await client().charges.capture("ch_1").catch((e) => e);
+    expect(error).toBeInstanceOf(AcmeTimeoutError);
+    expect(error.idempotencyKey).toBe(seen[0]!.headers.get("idempotency-key"));
     const patient = new AcmeClient({ apiKey: "sk_test_123", baseUrl: server.url.origin, timeoutMs: 10_000 });
     expect((await patient.charges.capture("ch_1")).id).toBe("ch_1");
   });
@@ -224,8 +226,11 @@ describe("retries and idempotency", () => {
         expect((await acme.charges.retrieve("ch_1")).id).toBe("ch_1");
         expect(requests).toBe(2);
         bad = Infinity;
+        const post = await acme.charges.create({ amount: 1, currency: "USD" }, { idempotencyKey: "order-42" }).catch((e) => e);
+        expect(post).toBeInstanceOf(expected);
+        expect(post.idempotencyKey).toBe("order-42");
         expect(await acme.charges.retrieve("ch_1").catch((e) => e)).toBeInstanceOf(expected);
-        expect(requests).toBe(4);
+        expect(requests).toBe(6);
       } finally {
         broken.close();
       }

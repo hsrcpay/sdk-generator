@@ -196,8 +196,9 @@ def test_reports_a_key_that_stays_in_use_as_an_unknown_outcome() -> None:
 def test_uses_the_timeout_of_the_endpoint_unless_the_client_sets_one() -> None:
     slow = {**ok(charge("ch_1")), "delay": 1.5}
     queue(slow, slow)
-    with pytest.raises(acme.APITimeoutError):
+    with pytest.raises(acme.APITimeoutError) as caught:
         client().charges.capture("ch_1")
+    assert caught.value.idempotency_key == seen()[0]["headers"]["idempotency-key"]
     assert client(timeout=10).charges.capture("ch_1")["id"] == "ch_1"
 
 

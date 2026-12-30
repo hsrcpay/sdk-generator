@@ -328,6 +328,11 @@ func TestUsesTheTimeoutOfTheEndpointUnlessTheClientSetsOne(t *testing.T) {
 	c := client(t)
 	queue(t, slow)
 	_, err := c.Charges.Capture(ctx, "ch_1")
+	var timeout *acme.TimeoutError
+	if !errors.As(err, &timeout) {
+		t.Fatalf("want a TimeoutError, got %v", err)
+	}
+	equal(t, timeout.IdempotencyKey, seen(t)[0].Headers["idempotency-key"])
 	equal(t, acme.KindOf(err), acme.ErrorKindTimeout)
 	c = client(t, acme.WithTimeout(10*time.Second))
 	queue(t, slow)

@@ -270,8 +270,8 @@ export class HttpClient {
       } catch (error) {
         if (req.signal?.aborted) throw new {{ prefix }}AbortError();
         const failure = timeoutSignal.aborted
-          ? new {{ prefix }}TimeoutError(timeoutMs)
-          : new {{ prefix }}ConnectionError(error instanceof Error ? error.message : "Network error", { cause: error });
+          ? new {{ prefix }}TimeoutError(timeoutMs, idempotencyKey)
+          : new {{ prefix }}ConnectionError(error instanceof Error ? error.message : "Network error", { cause: error, idempotencyKey });
         if (attempt >= maxRetries) throw failure;
         await sleep(this.backoffMs(attempt, undefined));
         continue;

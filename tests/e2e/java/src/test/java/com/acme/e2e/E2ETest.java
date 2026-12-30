@@ -304,7 +304,8 @@ class E2ETest {
         Map<String, Object> slow = new java.util.HashMap<>(ok(charge("ch_1")));
         slow.put("delay", 1.5);
         queue(slow, slow);
-        assertThrows(TimeoutException.class, () -> client().charges().capture("ch_1"));
+        TimeoutException error = assertThrows(TimeoutException.class, () -> client().charges().capture("ch_1"));
+        assertEquals(seen().get(0).get("headers").get("idempotency-key").asText(), error.idempotencyKey().orElseThrow());
         AcmeClient patient = AcmeClient.builder().apiKey("sk_test_123").baseUrl(MOCK).timeout(Duration.ofSeconds(10)).build();
         assertEquals("ch_1", patient.charges().capture("ch_1").id());
     }

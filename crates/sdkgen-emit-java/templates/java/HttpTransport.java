@@ -179,13 +179,13 @@ final class HttpTransport {
                 response = exchange(http, attemptTimeout);
             } catch (HttpTimeoutException error) {
                 if (attempt >= retries) {
-                    throw new TimeoutException("Request timed out after " + attemptTimeout, error);
+                    throw new TimeoutException("Request timed out after " + attemptTimeout, error, key);
                 }
                 sleep(backoff(attempt, null));
                 continue;
             } catch (IOException error) {
                 if (attempt >= retries) {
-                    throw new ConnectionException(error.getMessage() != null ? error.getMessage() : error.toString(), error);
+                    throw new ConnectionException(error.getMessage() != null ? error.getMessage() : error.toString(), error, key);
                 }
                 sleep(backoff(attempt, null));
                 continue;

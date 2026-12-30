@@ -323,6 +323,9 @@ async fn uses_the_timeout_of_the_endpoint_unless_the_client_sets_one() {
     let server = Server::start(vec![slow(), slow()]).await;
     let error = server.client().charges().capture("ch_1").await.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Timeout);
+    assert_eq!(error.idempotency_key(), server.seen()[0].header("idempotency-key"));
+    let Error::Timeout(timeout) = &error else { panic!("{error}") };
+    assert_eq!(timeout.as_millis(), 1000);
     let patient = Client::builder("sk_test_123").base_url(&server.url).timeout(Duration::from_secs(10)).build().unwrap();
     patient.charges().capture("ch_1").await.unwrap();
 }
@@ -358,6 +361,9 @@ async fn retries_network_failures_then_reports_them() {
     let error = client.charges().retrieve("ch_1").await.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Network);
     assert!(error.is_retryable());
+    assert_eq!(error.idempotency_key(), None);
+    let call = client.charges().create(CreateChargeParams::new(1, Currency::Eur)).idempotency_key("order-42");
+    assert_eq!(call.await.unwrap_err().idempotency_key(), Some("order-42"));
 }
 
 #[tokio::test]

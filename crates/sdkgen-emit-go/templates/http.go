@@ -414,17 +414,17 @@ func (h *httpClient) attempt(ctx context.Context, r *request, s settings, key, t
 	res, err := s.httpClient.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil {
-			return nil, &TimeoutError{Timeout: s.timeout, Err: err}
+			return nil, &TimeoutError{Timeout: s.timeout, Err: err, IdempotencyKey: key}
 		}
-		return nil, &ConnectionError{Err: err}
+		return nil, &ConnectionError{Err: err, IdempotencyKey: key}
 	}
 	defer res.Body.Close()
 	data, err := io.ReadAll(res.Body)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, &TimeoutError{Timeout: s.timeout, Err: err}
+			return nil, &TimeoutError{Timeout: s.timeout, Err: err, IdempotencyKey: key}
 		}
-		return nil, &ConnectionError{Err: err}
+		return nil, &ConnectionError{Err: err, IdempotencyKey: key}
 	}
 	return &Response{StatusCode: res.StatusCode, Header: res.Header, RequestID: res.Header.Get({{ http.request_id_header | tojson }}), Body: data}, nil
 }

@@ -163,7 +163,7 @@ final class HttpClient
         $timeout = $options->timeout ?? $this->timeout ?? $request->timeout ?? (float) self::DEFAULT_TIMEOUT;
         for ($attempt = 0; ; $attempt++) {
             try {
-                $response = $this->transmit($this->build($request, $key, $options), $timeout);
+                $response = $this->transmit($this->build($request, $key, $options), $timeout, $key);
             } catch (ConnectionException $error) {
                 if ($attempt >= $retries) {
                     throw $error;
@@ -309,7 +309,7 @@ final class HttpClient
         return implode('&', $pairs);
     }
 
-    private function transmit(\Psr\Http\Message\RequestInterface $request, float $timeout): ResponseInterface
+    private function transmit(\Psr\Http\Message\RequestInterface $request, float $timeout, ?string $key): ResponseInterface
     {
         try {
             if ($this->client instanceof GuzzleClient) {
@@ -319,11 +319,11 @@ final class HttpClient
         } catch (ConnectException $error) {
             $context = $error->getHandlerContext();
             if (($context['errno'] ?? null) === 28) {
-                throw new TimeoutException("Request timed out after {$timeout} seconds", 0, $error);
+                throw new TimeoutException("Request timed out after {$timeout} seconds", 0, $error, $key);
             }
-            throw new ConnectionException($error->getMessage(), 0, $error);
+            throw new ConnectionException($error->getMessage(), 0, $error, $key);
         } catch (ClientExceptionInterface $error) {
-            throw new ConnectionException($error->getMessage(), 0, $error);
+            throw new ConnectionException($error->getMessage(), 0, $error, $key);
         }
     }
 
