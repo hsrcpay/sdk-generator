@@ -3,6 +3,7 @@ import {
   {{ prefix }}AbortError,
   {{ prefix }}ApiError,
   {{ prefix }}ConnectionError,
+  {{ prefix }}OutcomeUnknownError,
   {{ prefix }}ResponseError,
   {{ prefix }}TimeoutError,
   {{ prefix }}ValidationError,
@@ -26,6 +27,8 @@ export const ErrorKind = {
   /** No usable response: DNS, socket, TLS or a body that is not JSON. */
   NETWORK: "network",
   TIMEOUT: "timeout",
+  /** A request with the same idempotency key is still running. Repeat the call with that key only. */
+  OUTCOME_UNKNOWN: "outcome_unknown",
   /** The caller aborted through `signal`. */
   ABORTED: "aborted",
   /** `validateResponses` is on and the reply does not match the SDK schema. */
@@ -69,6 +72,7 @@ export function classifyError(error: unknown): ErrorClassification {
   }
   if (error instanceof {{ prefix }}TimeoutError) return { kind: ErrorKind.TIMEOUT, retryable: true };
   if (error instanceof {{ prefix }}ConnectionError) return { kind: ErrorKind.NETWORK, retryable: true };
+  if (error instanceof {{ prefix }}OutcomeUnknownError) return { kind: ErrorKind.OUTCOME_UNKNOWN, retryable: false };
   if (error instanceof {{ prefix }}AbortError) return { kind: ErrorKind.ABORTED, retryable: false };
   if (error instanceof {{ prefix }}ValidationError) return { kind: ErrorKind.VALIDATION, retryable: false };
   if (error instanceof {{ prefix }}ResponseError) return { kind: ErrorKind.RESPONSE_MISMATCH, retryable: false };

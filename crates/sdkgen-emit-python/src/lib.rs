@@ -20,7 +20,7 @@ use sdkgen_core::emit::GENERATED_MARKER;
 use sdkgen_core::ir::{Api, Client, EnumDef, Field, Method, Model, Resource, Response, Role, TypeRef};
 use sdkgen_core::naming::{sanitize, shouty, snake};
 use sdkgen_core::pattern::{Dialect, request_patterns};
-use sdkgen_core::support::{error_classes, field_spec, input_spec, limit_blank_lines, manifest_value};
+use sdkgen_core::support::{error_classes, field_spec, input_spec, limit_blank_lines, manifest_value, seconds};
 use sdkgen_core::{EmitContext, Emitter, GeneratedFile};
 use serde_json::{Value, json};
 
@@ -322,10 +322,6 @@ impl<'a> Generator<'a> {
                 json!({ "name": c.name, "test": test, "doc": c.doc })
             })
             .collect();
-        let seconds = |ms: u64| {
-            let s = ms as f64 / 1000.0;
-            if s.fract() == 0.0 { format!("{s:.1}") } else { s.to_string() }
-        };
         Ok(json!({
             "header": self.header,
             "marker": GENERATED_MARKER,
@@ -765,6 +761,9 @@ impl<'a> Generator<'a> {
         if !method.retry {
             call.push("retry=False".into());
         }
+        if let Some(timeout_ms) = method.timeout_ms {
+            call.push(format!("timeout={}", seconds(timeout_ms)));
+        }
         let kind = match method.response {
             Response::Void => "void",
             Response::Data(_) => "data",
@@ -998,8 +997,9 @@ impl<'a> Generator<'a> {
             doc.push_str(&format!(" Default: the `{}` environment variable.", api.project.api_key_env));
         }
         doc.push_str(&format!(
-            "\n    base_url: API origin. Default: `{}`.\n    timeout: Timeout of each attempt, in seconds.\n    max_retries: How many times a failed call is repeated when that is safe. `0` turns retries off.\n    retry_delay: Base delay of the exponential backoff, in seconds.",
-            api.project.base_url
+            "\n    base_url: API origin. Default: `{}`.\n    timeout: Timeout of each attempt, in seconds. Default: `{}`, longer for the calls that need it.\n    max_retries: How many times a failed call is repeated when that is safe. `0` turns retries off.\n    retry_delay: Base delay of the exponential backoff, in seconds.",
+            api.project.base_url,
+            seconds(api.http.timeout_ms)
         ));
         if api.api_version.header.is_some() {
             doc.push_str(
@@ -1076,6 +1076,7 @@ impl<'a> Generator<'a> {
             "APIConnectionError".into(),
             "APIError".into(),
             "APITimeoutError".into(),
+            "OutcomeUnknownError".into(),
             "ErrorKind".into(),
             "ValidationError".into(),
             "WebhookSignatureError".into(),

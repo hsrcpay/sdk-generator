@@ -15,7 +15,6 @@ pub const DEFAULT_BASE_URL: &str = {{ project.base_url | tojson }};
 /// The API version this SDK is built for, sent as `{{ api_version.header }}`.
 pub const API_VERSION: &str = {{ api_version.value | tojson }};
 {% endif %}
-const DEFAULT_TIMEOUT: Duration = Duration::from_millis({{ http.timeout_ms }});
 const DEFAULT_MAX_RETRIES: u32 = {{ http.max_retries }};
 const DEFAULT_RETRY_DELAY: Duration = Duration::from_millis({{ http.retry_delay_ms }});
 {% for c in clients %}
@@ -102,7 +101,7 @@ fn client_for(kind: KeyKind) -> Option<&'static str> {
 pub struct ClientBuilder<C> {
     api_key: String,
     base_url: String,
-    timeout: Duration,
+    timeout: Option<Duration>,
     max_retries: u32,
     retry_delay: Duration,
 {% if api_version.header %}
@@ -117,7 +116,7 @@ impl<C> ClientBuilder<C> {
         ClientBuilder {
             api_key: api_key.to_owned(),
             base_url: DEFAULT_BASE_URL.to_owned(),
-            timeout: DEFAULT_TIMEOUT,
+            timeout: None,
             max_retries: DEFAULT_MAX_RETRIES,
             retry_delay: DEFAULT_RETRY_DELAY,
 {% if api_version.header %}
@@ -134,9 +133,9 @@ impl<C> ClientBuilder<C> {
         self
     }
 
-    /// Timeout of each attempt. Default: {{ http.timeout_ms }} ms.
+    /// Timeout of each attempt. Default: {{ http.timeout_ms }} ms, longer for the calls that need it.
     pub fn timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = timeout;
+        self.timeout = Some(timeout);
         self
     }
 
@@ -200,7 +199,7 @@ impl<C: sealed::Built> ClientBuilder<C> {
                 }
             }
         }
-        if self.timeout.is_zero() {
+        if self.timeout.is_some_and(|timeout| timeout.is_zero()) {
             return Err(Error::validation("timeout must be greater than zero"));
         }
         let http = HttpClient::new(Config {

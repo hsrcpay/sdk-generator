@@ -20,6 +20,8 @@ final class Request
         public readonly bool $hasBody = false,
         public readonly bool $idempotent = false,
         public readonly bool $retry = true,
+        /** Timeout in seconds of an endpoint that needs another one than the SDK default. A timeout set by the caller wins. */
+        public readonly ?float $timeout = null,
     ) {
     }
 
@@ -44,6 +46,7 @@ final class Request
         ?array $bodyType = null,
         bool $idempotent = false,
         bool $retry = true,
+        ?float $timeout = null,
     ): self {
         if ($model !== null) {
             Validator::validate($model, $params, $label);
@@ -69,7 +72,7 @@ final class Request
         } elseif ($bodyType !== null) {
             $body = Validator::jsonValue($bodyType, $body);
         }
-        return new self($method, $path, $query, $body, $hasBody, $idempotent, $retry);
+        return new self($method, $path, $query, $body, $hasBody, $idempotent, $retry, $timeout);
     }
 
     /** A path parameter, checked and percent-encoded. */
@@ -86,6 +89,6 @@ final class Request
      */
     public function withPage(int $page): self
     {
-        return new self($this->method, $this->path, [...$this->query, {{ page_param | php }} => $page], $this->body, $this->hasBody, $this->idempotent, $this->retry);
+        return new self($this->method, $this->path, [...$this->query, {{ page_param | php }} => $page], $this->body, $this->hasBody, $this->idempotent, $this->retry, $this->timeout);
     }
 }

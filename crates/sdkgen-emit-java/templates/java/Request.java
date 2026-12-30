@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,9 +20,11 @@ final class Request {
     final boolean hasBody;
     final boolean idempotent;
     final boolean retry;
+    /** Timeout of an endpoint that needs another one than the SDK default, or null. A timeout set by the caller wins. */
+    final Duration timeout;
 
     private Request(String method, String path, Map<String, Object> query, Object body, boolean hasBody,
-            boolean idempotent, boolean retry) {
+            boolean idempotent, boolean retry, Duration timeout) {
         this.method = method;
         this.path = path;
         this.query = query;
@@ -29,6 +32,7 @@ final class Request {
         this.hasBody = hasBody;
         this.idempotent = idempotent;
         this.retry = retry;
+        this.timeout = timeout;
     }
 
     static Builder to(String method, String path) {
@@ -47,7 +51,7 @@ final class Request {
     Request withPage(long page) {
         Map<String, Object> next = new LinkedHashMap<>(query);
         next.put({{ page_param | tojson }}, page);
-        return new Request(method, path, next, body, hasBody, idempotent, retry);
+        return new Request(method, path, next, body, hasBody, idempotent, retry, timeout);
     }
 
     static final class Builder {
@@ -64,6 +68,7 @@ final class Request {
         private String bodyType;
         private boolean idempotent;
         private boolean retry = true;
+        private Duration timeout;
 
         private Builder(String method, String path) {
             this.method = method;
@@ -111,6 +116,11 @@ final class Request {
             return this;
         }
 
+        Builder timeoutMillis(long timeoutMillis) {
+            this.timeout = Duration.ofMillis(timeoutMillis);
+            return this;
+        }
+
         Request build() {
             Map<String, Object> given = params == null ? Map.of() : params.toMap();
             if (model != null) {
@@ -136,7 +146,7 @@ final class Request {
                 payload = bodyWrapper != null ? Map.of(bodyWrapper, rest) : rest;
                 sends = true;
             }
-            return new Request(method, path, query, payload, sends, idempotent, retry);
+            return new Request(method, path, query, payload, sends, idempotent, retry, timeout);
         }
     }
 }

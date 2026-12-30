@@ -20,6 +20,10 @@ use crate::types::Page;
 
 /// Longest wait between two attempts. A longer `Retry-After` is not waited for; the error is returned instead.
 const MAX_BACKOFF: Duration = Duration::from_millis({{ http.max_backoff_ms }});
+/// Timeout of each attempt when neither the call, the client nor the endpoint sets one.
+const DEFAULT_TIMEOUT: Duration = Duration::from_millis({{ http.timeout_ms }});
+/// `error.code` of the 409 that says a request with the same idempotency key is still running.
+const KEY_IN_USE: &str = {{ idempotency.in_use_code | tojson }};
 const MAX_IDEMPOTENCY_KEY_LENGTH: usize = 255;
 /// How much of a non-JSON error body ends up in the error message.
 const MAX_ERROR_SNIPPET: usize = 200;
@@ -73,6 +77,7 @@ pub(crate) struct Request {
     body: Option<Vec<u8>>,
     idempotent: bool,
     retry: bool,
+    timeout: Option<Duration>,
     error: Option<Arc<str>>,
 }
 
@@ -90,7 +95,7 @@ impl Request {
             path.push('/');
             path.extend(utf8_percent_encode(segment, PATH_SEGMENT));
         }
-        Request { method, path, query: Vec::new(), body: None, idempotent: false, retry: true, error }
+        Request { method, path, query: Vec::new(), body: None, idempotent: false, retry: true, timeout: None, error }
     }
 
     #[allow(dead_code)]
@@ -190,6 +195,13 @@ impl Request {
         self
     }
 
+    /// Timeout of an endpoint that needs another one than the SDK default. A timeout set by the caller wins.
+    #[allow(dead_code)]
+    pub(crate) fn timeout_ms(mut self, timeout_ms: u64) -> Self {
+        self.timeout = Some(Duration::from_millis(timeout_ms));
+        self
+    }
+
     fn fail(mut self, message: String) -> Self {
         self.error.get_or_insert_with(|| Arc::from(message));
         self
@@ -212,7 +224,7 @@ struct CallOptions {
 pub(crate) struct Config {
     pub(crate) api_key: String,
     pub(crate) base_url: String,
-    pub(crate) timeout: Duration,
+    pub(crate) timeout: Option<Duration>,
     pub(crate) max_retries: u32,
     pub(crate) retry_delay: Duration,
 {% if api_version.header %}
@@ -294,7 +306,7 @@ impl HttpClient {
 
         let config = &self.inner.config;
         let url = format!("{}{}", config.base_url.trim_end_matches('/'), request.path);
-        let timeout = options.timeout.unwrap_or(config.timeout);
+        let timeout = options.timeout.or(config.timeout).or(request.timeout).unwrap_or(DEFAULT_TIMEOUT);
         let can_retry =
             request.retry && (request.method.is_safe_to_repeat() || (request.idempotent && idempotency_key.is_some()));
         let max_retries = if can_retry { options.max_retries.unwrap_or(config.max_retries) } else { 0 };
@@ -303,7 +315,14 @@ impl HttpClient {
         loop {
             let wait = match self.attempt(&url, request, options, idempotency_key.as_deref(), timeout).await {
                 Ok(reply) => {
-                    let retry = RETRYABLE_STATUS.contains(&reply.status) && attempt < max_retries;
+                    let key_in_use = idempotency_key.is_some() && is_key_in_use(&reply);
+                    let finish = |reply| match idempotency_key.clone() {
+                        Some(idempotency_key) if key_in_use => {
+                            Err(Error::OutcomeUnknown { idempotency_key, source: Box::new(api_error(reply)) })
+                        }
+                        _ => finish(reply),
+                    };
+                    let retry = (key_in_use || RETRYABLE_STATUS.contains(&reply.status)) && attempt < max_retries;
                     match reply.retry_after {
                         // The server asked for more patience than a retry loop should have: report it instead.
                         Some(retry_after) if retry_after > MAX_BACKOFF => return finish(reply),
@@ -415,6 +434,24 @@ fn finish(reply: Reply) -> Result<Reply, Error> {
     Err(api_error(reply).into())
 }
 
+/// Whether the API refused the call because a request with the same idempotency key is still running.
+fn is_key_in_use(reply: &Reply) -> bool {
+    reply.status == 409
+        && serde_json::from_slice(&reply.body)
+            .is_ok_and(|body: Value| error_code(&body).as_deref() == Some(KEY_IN_USE))
+}
+
+/// The machine-readable reason: `error.code`, or its place in the older shapes.
+fn error_code(body: &Value) -> Option<String> {
+    let error = body.get("error");
+    [error.and_then(|e| e.get("code")), error.and_then(|e| e.get("details")?.get("code")), body.get("code")]
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .find(|code| !code.is_empty())
+        .map(str::to_owned)
+}
+
 fn api_error(reply: Reply) -> ApiError {
     let fallback = || reply.reason.unwrap_or("Request failed").to_owned();
     let Ok(body) = serde_json::from_slice::<Value>(&reply.body) else {
@@ -437,9 +474,7 @@ fn api_error(reply: Reply) -> ApiError {
     // `error` is an object in the error envelope, and a plain string in some older answers.
     let envelope = body.get("error").filter(|error| error.is_object());
     let details = envelope.and_then(|error| error.get("details")).filter(|details| !details.is_null());
-    let error_code = text(envelope.and_then(|e| e.get("code")))
-        .or_else(|| text(details.and_then(|d| d.get("code"))))
-        .or_else(|| text(body.get("code")));
+    let error_code = error_code(&body);
     let param = text(envelope.and_then(|e| e.get("param")))
         .or_else(|| text(details.and_then(|d| d.get("field"))))
         .or_else(|| text(body.get("field")));

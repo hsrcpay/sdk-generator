@@ -571,6 +571,9 @@ impl<'a> Generator<'a> {
         if !method.retry {
             chain.push(".no_retry()".into());
         }
+        if let Some(timeout_ms) = method.timeout_ms {
+            chain.push(format!(".timeout_ms({timeout_ms})"));
+        }
         let request = format!("Request::{verb}(&[{}]){}", segments.join(", "), chain.join(""));
         let line = format!("        {constructor}(self.http, {request})\n");
         if line.len() <= 121 {

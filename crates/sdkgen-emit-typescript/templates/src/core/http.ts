@@ -1,6 +1,14 @@
 {{ header }}
 import type { z } from "zod";
-import { {{ prefix }}AbortError, {{ prefix }}ConnectionError, {{ prefix }}ResponseError, {{ prefix }}TimeoutError, makeApiError } from "./errors";
+import {
+  {{ prefix }}AbortError,
+  {{ prefix }}ApiError,
+  {{ prefix }}ConnectionError,
+  {{ prefix }}OutcomeUnknownError,
+  {{ prefix }}ResponseError,
+  {{ prefix }}TimeoutError,
+  makeApiError,
+} from "./errors";
 import type { MutationOptions, Page } from "./schemas";
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -8,7 +16,8 @@ export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 export type HttpClientConfig = {
   apiKey: string;
   baseUrl: string;
-  timeoutMs: number;
+  /** Unset: the timeout of the endpoint, or {{ http.timeout_ms_ts }} ms. */
+  timeoutMs?: number;
   maxRetries: number;
   /** Base delay of the exponential backoff. */
   retryDelayMs: number;
@@ -38,6 +47,8 @@ export type HttpRequest = {
   idempotent?: boolean;
   /** `false` turns retries off for this endpoint. Default: on for safe methods and idempotent calls. */
   retry?: boolean;
+  /** Timeout of an endpoint that needs another one than the SDK default. A timeout set by the caller wins. */
+  defaultTimeoutMs?: number;
 } & MutationOptions;
 
 /** The HTTP exchange behind a result, from `.withResponse()`. */
@@ -49,8 +60,11 @@ export type RawResponse = {
 };
 
 const RETRYABLE_STATUS = new Set([{{ http.retry_statuses | join(", ") }}]);
+/** `error.code` of the 409 that says a request with the same idempotency key is still running. */
+const KEY_IN_USE: string = {{ idempotency.in_use_code | tojson }};
 /** Repeating these never changes the outcome beyond the first success (RFC 9110). */
 const SAFE_TO_REPEAT = new Set<HttpMethod>(["GET", "PUT", "DELETE"]);
+export const DEFAULT_TIMEOUT_MS = {{ http.timeout_ms_ts }};
 const MAX_BACKOFF_MS = {{ http.max_backoff_ms }};
 {% if idempotency.auto %}
 /** Methods that get an automatic idempotency key. */
@@ -238,7 +252,7 @@ export class HttpClient {
 
   private async send(req: HttpRequest): Promise<RawResponse> {
     const url = this.buildUrl(req.path, req.query);
-    const timeoutMs = req.timeoutMs ?? this.config.timeoutMs;
+    const timeoutMs = req.timeoutMs ?? this.config.timeoutMs ?? req.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
     // One key for every attempt, so a retried call is applied once.
     const idempotencyKey = this.idempotencyKey(req);
     const maxRetries = this.canRetry(req, idempotencyKey) ? (req.maxRetries ?? this.config.maxRetries) : 0;
@@ -263,25 +277,30 @@ export class HttpClient {
         continue;
       }
 
+      const reply = this.parse(response, text);
+      const keyInUse =
+        idempotencyKey !== undefined && reply instanceof {{ prefix }}ApiError && reply.status === 409 && reply.errorCode === KEY_IN_USE;
       const retryAfter = retryAfterSeconds(response);
       // A wait longer than the backoff cap (planned maintenance) is reported instead of slept through.
       const waitable = retryAfter === undefined || retryAfter * 1000 <= MAX_BACKOFF_MS;
-      if (RETRYABLE_STATUS.has(response.status) && attempt < maxRetries && waitable) {
+      if ((RETRYABLE_STATUS.has(response.status) || keyInUse) && attempt < maxRetries && waitable) {
         await sleep(this.backoffMs(attempt, retryAfter));
         continue;
       }
-      return this.parse(response, text);
+      if (keyInUse) throw new {{ prefix }}OutcomeUnknownError(idempotencyKey, reply);
+      if (reply instanceof {{ prefix }}ApiError) throw reply;
+      return reply;
     }
   }
 
-  private parse(response: Response, text: string): RawResponse {
+  private parse(response: Response, text: string): RawResponse | {{ prefix }}ApiError {
     const requestId = response.headers.get({{ http.request_id_header | tojson }}) ?? undefined;
     let body: unknown;
     try {
       body = text ? JSON.parse(text) : undefined;
     } catch {
       if (!response.ok) {
-        throw makeApiError({
+        return makeApiError({
           status: response.status,
           body: text.slice(0, 200) || response.statusText,
           requestId,
@@ -292,6 +311,6 @@ export class HttpClient {
       throw new {{ prefix }}ConnectionError("Response body is not valid JSON");
     }
     if (response.ok) return { response, requestId, body };
-    throw makeApiError({ status: response.status, body, requestId, retryAfter: retryAfterSeconds(response), headers: response.headers });
+    return makeApiError({ status: response.status, body, requestId, retryAfter: retryAfterSeconds(response), headers: response.headers });
   }
 }

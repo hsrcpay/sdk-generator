@@ -80,6 +80,23 @@ class APITimeoutError(APIConnectionError):
         self.timeout = timeout
 
 
+class OutcomeUnknownError({{ prefix }}Error):
+    """The API is still working on an earlier request with this idempotency key.
+
+    Nobody knows yet whether the call went through. It is not a refusal: a new call without the key can apply the
+    change twice. Repeat the call with `request_options={"idempotency_key": error.idempotency_key}` to get the outcome.
+    """
+
+    def __init__(self, idempotency_key: str, api_error: APIError) -> None:
+        super().__init__(
+            f"The outcome is not known yet: a request with idempotency key {idempotency_key} is still running. "
+            "Repeat the call with the same key."
+        )
+        self.idempotency_key = idempotency_key
+        #: The API's last answer.
+        self.api_error = api_error
+
+
 class ValidationError({{ prefix }}Error, ValueError):
     """Raised before any request is sent when the arguments violate the API contract."""
 
@@ -166,6 +183,8 @@ class ErrorKind:
     #: No usable response: DNS, socket, TLS or a body that is not JSON.
     NETWORK = "network"
     TIMEOUT = "timeout"
+    #: A request with the same idempotency key is still running. Repeat the call with that key only.
+    OUTCOME_UNKNOWN = "outcome_unknown"
     WEBHOOK_SIGNATURE = "webhook_signature"
     UNKNOWN = "unknown"
 
@@ -199,6 +218,8 @@ def classify_error(error: BaseException) -> Tuple[str, bool]:
         return ErrorKind.TIMEOUT, True
     if isinstance(error, APIConnectionError):
         return ErrorKind.NETWORK, True
+    if isinstance(error, OutcomeUnknownError):
+        return ErrorKind.OUTCOME_UNKNOWN, False
     if isinstance(error, ValidationError):
         return ErrorKind.VALIDATION, False
     if isinstance(error, WebhookSignatureError):

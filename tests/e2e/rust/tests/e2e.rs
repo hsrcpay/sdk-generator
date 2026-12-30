@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use acme::card_lookups::{CreateCardLookupParams, CreateCardLookupParamsExpiry};
 use acme::charges::{ChargeStatus, CreateChargeParams, ListChargesParams};
 use acme::payment_methods::{CreatePaymentMethodParams, CreatePaymentMethodParamsCard};
-use acme::{API_VERSION, Client, Currency, ErrorKind, codes, webhooks};
+use acme::{API_VERSION, Client, Currency, Error, ErrorKind, codes, webhooks};
 use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
@@ -37,14 +37,19 @@ struct Reply {
     status: u16,
     body: Option<Value>,
     headers: Vec<(&'static str, String)>,
+    delay: Duration,
 }
 
 fn ok(data: Value) -> Reply {
-    Reply { status: 200, body: Some(json!({ "data": data })), headers: Vec::new() }
+    Reply { status: 200, body: Some(json!({ "data": data })), headers: Vec::new(), delay: Duration::ZERO }
 }
 
 fn status(status: u16, body: Value) -> Reply {
-    Reply { status, body: Some(body), headers: Vec::new() }
+    Reply { status, body: Some(body), headers: Vec::new(), delay: Duration::ZERO }
+}
+
+fn key_in_use() -> Reply {
+    status(409, json!({ "error": { "type": "conflict", "code": "idempotency_key_in_use", "message": "still running" } }))
 }
 
 fn charge(id: &str) -> Value {
@@ -135,6 +140,7 @@ impl Server {
                         reply.headers.push(("x-request-id", format!("req_{n}")));
                         reply
                     };
+                    tokio::time::sleep(reply.delay).await;
                     let text = reply.body.map(|b| b.to_string()).unwrap_or_default();
                     let mut out = format!("HTTP/1.1 {} X\r\ncontent-length: {}\r\nconnection: close\r\n", reply.status, text.len());
                     if !text.is_empty() {
@@ -289,6 +295,39 @@ async fn sends_the_callers_idempotency_key() {
 }
 
 #[tokio::test]
+async fn retries_a_key_that_is_still_in_use_with_the_same_key() {
+    let server = Server::start(vec![key_in_use(), ok(charge("ch_1"))]).await;
+    server.client().charges().create(CreateChargeParams::new(1, Currency::Eur)).await.unwrap();
+    let seen = server.seen();
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[1].header("idempotency-key"), seen[0].header("idempotency-key"));
+}
+
+#[tokio::test]
+async fn reports_a_key_that_stays_in_use_as_an_unknown_outcome() {
+    let server = Server::start(vec![key_in_use(), key_in_use(), key_in_use()]).await;
+    let error = server.client().charges().create(CreateChargeParams::new(1, Currency::Eur)).await.unwrap_err();
+    let seen = server.seen();
+    assert_eq!(seen.len(), 3);
+    assert_eq!(error.kind(), ErrorKind::OutcomeUnknown);
+    assert!(!error.is_retryable());
+    assert_eq!(error.status(), None);
+    let Error::OutcomeUnknown { idempotency_key, source, .. } = error else { panic!("{error}") };
+    assert_eq!(Some(idempotency_key.as_str()), seen[0].header("idempotency-key"));
+    assert_eq!(source.status, 409);
+}
+
+#[tokio::test]
+async fn uses_the_timeout_of_the_endpoint_unless_the_client_sets_one() {
+    let slow = || Reply { delay: Duration::from_millis(1500), ..ok(charge("ch_1")) };
+    let server = Server::start(vec![slow(), slow()]).await;
+    let error = server.client().charges().capture("ch_1").await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Timeout);
+    let patient = Client::builder("sk_test_123").base_url(&server.url).timeout(Duration::from_secs(10)).build().unwrap();
+    patient.charges().capture("ch_1").await.unwrap();
+}
+
+#[tokio::test]
 async fn never_retries_an_operation_marked_not_retryable() {
     let server = Server::start(vec![status(503, json!({})), ok(charge("ch_1"))]).await;
     let error = server.client().charges().capture("ch_1").await.unwrap_err();
@@ -381,7 +420,7 @@ async fn returns_the_http_exchange_with_the_result() {
 
 #[tokio::test]
 async fn deletes_with_an_empty_response() {
-    let server = Server::start(vec![Reply { status: 204, body: None, headers: Vec::new() }]).await;
+    let server = Server::start(vec![Reply { status: 204, body: None, headers: Vec::new(), delay: Duration::ZERO }]).await;
     server.client().charges().delete("ch_1").await.unwrap();
     assert_eq!(server.seen()[0].method, "DELETE");
 }

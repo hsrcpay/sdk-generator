@@ -104,10 +104,11 @@ resources:
       create: createPayment
       retrieve: getPayment
       list: listPayments
-      confirm: confirmPayment
-      capture: capturePayment
+      # These wait for the payment provider, for up to 120 s in the API: give up after the API does.
+      confirm: { operation: confirmPayment, timeout_ms: 130000 }
+      capture: { operation: capturePayment, timeout_ms: 130000 }
       cancel: cancelPayment
-      refund: refundPayment
+      refund: { operation: refundPayment, timeout_ms: 130000 }
       accept: acceptPaymentReview
       methods: { operation: listPaymentAvailableMethods, returns: AvailablePaymentMethods }
       timeline: { operation: getPaymentTimeline, returns: PaymentTimeline }
@@ -115,7 +116,7 @@ resources:
       public:
         methods:
           retrieve: getPayment
-          confirm: confirmPayment
+          confirm: { operation: confirmPayment, timeout_ms: 130000 }
           methods: listPaymentAvailableMethods
           timeline: getPaymentTimeline
   charges:

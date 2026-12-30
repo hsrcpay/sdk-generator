@@ -17,7 +17,9 @@ use Acme\Exception\ConflictException;
 use Acme\Exception\ConnectionException;
 use Acme\Exception\InternalServerException;
 use Acme\Exception\NotFoundException;
+use Acme\Exception\OutcomeUnknownException;
 use Acme\Exception\RateLimitException;
+use Acme\Exception\TimeoutException;
 use Acme\Exception\ValidationException;
 use Acme\Exception\WebhookSignatureException;
 use Acme\KeyKind;
@@ -60,6 +62,12 @@ final class E2ETest extends TestCase
     private static function ok(mixed $data): array
     {
         return self::reply(200, ['data' => $data]);
+    }
+
+    /** @return array<string, mixed> */
+    private static function keyInUse(): array
+    {
+        return self::reply(409, ['error' => ['type' => 'conflict', 'code' => 'idempotency_key_in_use', 'message' => 'still running']]);
     }
 
     /** @return array<string, mixed> */
@@ -267,6 +275,44 @@ final class E2ETest extends TestCase
         self::queue(self::ok(self::charge('ch_1')));
         self::client()->charges->create(['amount' => 1, 'currency' => Currency::TRY], new RequestOptions(idempotencyKey: 'order-42'));
         self::assertSame('order-42', self::seen()[0]['headers']['idempotency-key']);
+    }
+
+    public function testRetriesAKeyThatIsStillInUseWithTheSameKey(): void
+    {
+        self::queue(self::keyInUse(), self::ok(self::charge('ch_1')));
+        self::client()->charges->create(['amount' => 1, 'currency' => Currency::EUR]);
+        $requests = self::seen();
+        self::assertCount(2, $requests);
+        self::assertSame($requests[0]['headers']['idempotency-key'], $requests[1]['headers']['idempotency-key']);
+    }
+
+    public function testReportsAKeyThatStaysInUseAsAnUnknownOutcome(): void
+    {
+        self::queue(self::keyInUse(), self::keyInUse(), self::keyInUse());
+        try {
+            self::client()->charges->create(['amount' => 1, 'currency' => Currency::EUR]);
+            self::fail('no exception');
+        } catch (OutcomeUnknownException $error) {
+            $requests = self::seen();
+            self::assertCount(3, $requests);
+            self::assertSame($requests[0]['headers']['idempotency-key'], $error->idempotencyKey);
+            self::assertSame(409, $error->apiError->status);
+            self::assertSame(ErrorKind::OUTCOME_UNKNOWN, ErrorKind::of($error));
+            self::assertFalse(ErrorKind::isRetryable($error));
+        }
+    }
+
+    public function testUsesTheTimeoutOfTheEndpointUnlessTheClientSetsOne(): void
+    {
+        $slow = [...self::ok(self::charge('ch_1')), 'delay' => 1.5];
+        self::queue($slow, $slow);
+        try {
+            self::client()->charges->capture('ch_1');
+            self::fail('no exception');
+        } catch (TimeoutException $error) {
+            self::assertSame(ErrorKind::TIMEOUT, ErrorKind::of($error));
+        }
+        self::assertSame('ch_1', self::client(['timeout' => 10])->charges->capture('ch_1')['id']);
     }
 
     public function testNeverRetriesAnOperationMarkedNotRetryable(): void

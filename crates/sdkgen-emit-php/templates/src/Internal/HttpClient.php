@@ -13,6 +13,7 @@ use Psr\Http\Message\StreamFactoryInterface;
 use {{ namespace }}\ApiResponse;
 use {{ namespace }}\Exception\ApiException;
 use {{ namespace }}\Exception\ConnectionException;
+use {{ namespace }}\Exception\OutcomeUnknownException;
 use {{ namespace }}\Exception\TimeoutException;
 use {{ namespace }}\Exception\ValidationException;
 use {{ namespace }}\RequestOptions;
@@ -52,6 +53,8 @@ final class HttpClient
     private const MAX_BACKOFF = {{ max_backoff_s }};
     private const USER_AGENT = {{ (user_agent ~ "/") | php }} . self::VERSION;
     private const RETRYABLE_STATUS = {{ http.retry_statuses | php }};
+    /** `error.code` of the 409 that says a request with the same idempotency key is still running. */
+    private const KEY_IN_USE = {{ idempotency.in_use_code | php }};
     /** Methods that are safe to send twice. */
     private const SAFE_TO_REPEAT = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE'];
 {% if idempotency.auto %}
@@ -60,7 +63,7 @@ final class HttpClient
 {% endif %}
 
     private readonly string $baseUrl;
-    private readonly float $timeout;
+    private readonly ?float $timeout;
     private readonly int $maxRetries;
     private readonly float $retryDelay;
 {% if api_version.header %}
@@ -78,10 +81,10 @@ final class HttpClient
      */
     public function __construct(public readonly string $apiKey, array $options = [])
     {
-        $timeout = (float) ($options['timeout'] ?? self::DEFAULT_TIMEOUT);
+        $timeout = isset($options['timeout']) ? (float) $options['timeout'] : null;
         $maxRetries = $options['max_retries'] ?? self::DEFAULT_MAX_RETRIES;
         $issues = [];
-        if ($timeout <= 0) {
+        if ($timeout !== null && $timeout <= 0) {
             $issues[] = 'timeout must be greater than zero';
         }
         if ($maxRetries < 0) {
@@ -157,7 +160,7 @@ final class HttpClient
         $options ??= new RequestOptions();
         $key = $this->idempotencyKey($request, $options);
         $retries = $this->retries($request, $key, $options);
-        $timeout = $options->timeout ?? $this->timeout;
+        $timeout = $options->timeout ?? $this->timeout ?? $request->timeout ?? (float) self::DEFAULT_TIMEOUT;
         for ($attempt = 0; ; $attempt++) {
             try {
                 $response = $this->transmit($this->build($request, $key, $options), $timeout);
@@ -168,8 +171,13 @@ final class HttpClient
                 $this->sleep($this->backoff($attempt, null));
                 continue;
             }
-            $wait = $this->shouldRetry($response, $attempt, $retries);
+            $conflict = $response->getStatusCode() === 409 ? $this->failure($response) : null;
+            $keyInUse = $key !== null && $conflict?->errorCode === self::KEY_IN_USE;
+            $wait = $this->shouldRetry($response, $attempt, $retries, $keyInUse);
             if ($wait === null) {
+                if ($conflict !== null) {
+                    throw $key !== null && $keyInUse ? new OutcomeUnknownException($key, $conflict) : $conflict;
+                }
                 return $this->parse($response);
             }
             $this->sleep($wait);
@@ -209,10 +217,21 @@ final class HttpClient
         return min($this->retryDelay * (2 ** $attempt) + $jitter, self::MAX_BACKOFF);
     }
 
-    /** The wait before the next attempt, or null when the response is final. */
-    private function shouldRetry(ResponseInterface $response, int $attempt, int $retries): ?float
+    /** The exception of a non-2xx answer, or null. */
+    private function failure(ResponseInterface $response): ?ApiException
     {
-        if (!in_array($response->getStatusCode(), self::RETRYABLE_STATUS, true) || $attempt >= $retries) {
+        try {
+            $this->parse($response);
+            return null;
+        } catch (ApiException $error) {
+            return $error;
+        }
+    }
+
+    /** The wait before the next attempt, or null when the response is final. */
+    private function shouldRetry(ResponseInterface $response, int $attempt, int $retries, bool $keyInUse): ?float
+    {
+        if (!($keyInUse || in_array($response->getStatusCode(), self::RETRYABLE_STATUS, true)) || $attempt >= $retries) {
             return null;
         }
         $retryAfter = self::retryAfter($response);

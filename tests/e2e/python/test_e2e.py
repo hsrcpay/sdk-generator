@@ -26,6 +26,10 @@ def reply(status: int = 200, body: Any = None, headers: Optional[Dict[str, str]]
     return {"status": status, "body": body, "headers": headers or {}, "drop": drop}
 
 
+def key_in_use() -> Dict[str, Any]:
+    return reply(409, {"error": {"type": "conflict", "code": "idempotency_key_in_use", "message": "still running"}})
+
+
 def ok(data: Any, status: int = 200) -> Dict[str, Any]:
     return reply(status, {"data": data})
 
@@ -162,6 +166,39 @@ def test_sends_the_callers_idempotency_key() -> None:
     queue(ok(charge("ch_1")))
     client().charges.create(amount=1, currency="TRY", request_options={"idempotency_key": "order-42"})
     assert seen()[0]["headers"]["idempotency-key"] == "order-42"
+
+
+def test_retries_a_key_that_is_still_in_use_with_the_same_key() -> None:
+    queue(key_in_use(), ok(charge("ch_1")))
+    assert client().charges.create(amount=1, currency="EUR")["id"] == "ch_1"
+    first, second = seen()
+    assert first["headers"]["idempotency-key"] == second["headers"]["idempotency-key"]
+
+
+def test_reports_a_key_that_stays_in_use_as_an_unknown_outcome() -> None:
+    async def run() -> None:
+        async with acme.AsyncAcmeClient("sk_test_123", base_url=MOCK, max_retries=0) as async_client:
+            await async_client.charges.create(amount=1, currency="EUR")
+
+    queue(key_in_use(), key_in_use(), key_in_use(), key_in_use())
+    with pytest.raises(acme.OutcomeUnknownError) as caught:
+        client().charges.create(amount=1, currency="EUR")
+    requests = seen()
+    assert len(requests) == 3
+    assert caught.value.idempotency_key == requests[0]["headers"]["idempotency-key"]
+    assert not isinstance(caught.value, acme.APIError)
+    assert caught.value.api_error.status == 409
+    assert acme.classify_error(caught.value) == (acme.ErrorKind.OUTCOME_UNKNOWN, False)
+    with pytest.raises(acme.OutcomeUnknownError):
+        asyncio.run(run())
+
+
+def test_uses_the_timeout_of_the_endpoint_unless_the_client_sets_one() -> None:
+    slow = {**ok(charge("ch_1")), "delay": 1.5}
+    queue(slow, slow)
+    with pytest.raises(acme.APITimeoutError):
+        client().charges.capture("ch_1")
+    assert client(timeout=10).charges.capture("ch_1")["id"] == "ch_1"
 
 
 def test_never_retries_an_operation_marked_not_retryable() -> None:

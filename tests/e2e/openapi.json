@@ -49,6 +49,7 @@
       "post": {
         "operationId": "captureCharge",
         "x-acme-retry": false,
+        "x-acme-timeout-ms": 1000,
         "responses": { "200": { "content": { "application/json": { "schema": {
           "type": "object", "properties": { "data": { "$ref": "#/components/schemas/Charge" } } } } } } }
       }

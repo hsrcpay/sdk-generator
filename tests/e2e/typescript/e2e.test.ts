@@ -8,24 +8,28 @@ import {
   AcmeConnectionError,
   AcmeInternalServerError,
   AcmeNotFoundError,
+  AcmeOutcomeUnknownError,
   AcmeRateLimitError,
   AcmeTimeoutError,
   AcmeValidationError,
   API_VERSION,
   ErrorCode,
+  ErrorKind,
   WebhookSignatureError,
+  classifyError,
   constructWebhookEvent,
   verifyWebhookSignature,
 } from "./out/src/index";
 
 type Seen = { method: string; path: string; search: URLSearchParams; headers: Headers; body: unknown };
-type Reply = { status?: number; body?: unknown; headers?: Record<string, string> };
+type Reply = { status?: number; body?: unknown; headers?: Record<string, string>; delayMs?: number };
 
 let seen: Seen[] = [];
 let replies: Reply[] = [];
 let server: ReturnType<typeof Bun.serve>;
 
 const charge = (id: string) => ({ id, amount: 100, currency: "USD", status: "succeeded", created_at: "2026-12-19T00:00:00Z" });
+const keyInUse: Reply = { status: 409, body: { error: { type: "conflict", code: "idempotency_key_in_use", message: "still running" } } };
 const ok = (data: unknown, status = 200): Reply => ({ status, body: { data } });
 
 beforeAll(() => {
@@ -36,6 +40,7 @@ beforeAll(() => {
       const text = await request.text();
       seen.push({ method: request.method, path: url.pathname, search: url.searchParams, headers: request.headers, body: text ? JSON.parse(text) : undefined });
       const reply = replies.shift() ?? { status: 500, body: { error: "no reply queued" } };
+      if (reply.delayMs) await Bun.sleep(reply.delayMs);
       return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), {
         status: reply.status ?? 200,
         headers: { "content-type": "application/json", "x-request-id": `req_${seen.length}`, ...reply.headers },
@@ -142,6 +147,31 @@ describe("retries and idempotency", () => {
     replies.push(ok(charge("ch_1"), 201));
     await client().charges.create({ amount: 100, currency: "USD" }, { idempotencyKey: "order-42" });
     expect(seen[0]!.headers.get("idempotency-key")).toBe("order-42");
+  });
+
+  test("a key that is still in use is retried with the same key", async () => {
+    replies.push(keyInUse, ok(charge("ch_1"), 201));
+    expect((await client().charges.create({ amount: 100, currency: "USD" })).id).toBe("ch_1");
+    expect(seen).toHaveLength(2);
+    expect(seen[1]!.headers.get("idempotency-key")).toBe(seen[0]!.headers.get("idempotency-key"));
+  });
+
+  test("a key that stays in use is an unknown outcome, not a conflict", async () => {
+    replies.push(keyInUse, keyInUse, keyInUse);
+    const error = await client().charges.create({ amount: 100, currency: "USD" }).catch((e) => e);
+    expect(error).toBeInstanceOf(AcmeOutcomeUnknownError);
+    expect(error).not.toBeInstanceOf(AcmeApiError);
+    expect(error.idempotencyKey).toBe(seen[0]!.headers.get("idempotency-key"));
+    expect(error.cause.status).toBe(409);
+    expect(classifyError(error)).toEqual({ kind: ErrorKind.OUTCOME_UNKNOWN, retryable: false });
+    expect(seen).toHaveLength(3);
+  });
+
+  test("an endpoint has its own timeout, and a client timeout wins", async () => {
+    replies.push({ ...ok(charge("ch_1")), delayMs: 1500 }, { ...ok(charge("ch_1")), delayMs: 1500 });
+    expect(await client().charges.capture("ch_1").catch((e) => e)).toBeInstanceOf(AcmeTimeoutError);
+    const patient = new AcmeClient({ apiKey: "sk_test_123", baseUrl: server.url.origin, timeoutMs: 10_000 });
+    expect((await patient.charges.capture("ch_1")).id).toBe("ch_1");
   });
 
   test("an operation marked x-acme-retry: false is sent once", async () => {

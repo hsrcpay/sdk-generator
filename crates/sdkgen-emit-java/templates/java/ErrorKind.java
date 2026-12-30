@@ -14,6 +14,8 @@ public enum ErrorKind {
     SERVER,
     NETWORK,
     TIMEOUT,
+    /** A request with the same idempotency key is still running. Repeat the call with that key only. */
+    OUTCOME_UNKNOWN,
     WEBHOOK_SIGNATURE,
     UNKNOWN;
 
@@ -27,6 +29,9 @@ public enum ErrorKind {
         }
         if (error instanceof ConnectionException) {
             return NETWORK;
+        }
+        if (error instanceof OutcomeUnknownException) {
+            return OUTCOME_UNKNOWN;
         }
         if (error instanceof ValidationException) {
             return VALIDATION;

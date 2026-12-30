@@ -18,6 +18,7 @@ import com.acme.ErrorKind;
 import com.acme.InternalServerException;
 import com.acme.KeyKind;
 import com.acme.NotFoundException;
+import com.acme.OutcomeUnknownException;
 import com.acme.Page;
 import com.acme.RateLimitException;
 import com.acme.RequestOptions;
@@ -91,6 +92,11 @@ class E2ETest {
 
     private static Map<String, Object> ok(Object data) {
         return reply(200, Map.of("data", data));
+    }
+
+    private static Map<String, Object> keyInUse() {
+        return reply(409, Map.of("error",
+                Map.of("type", "conflict", "code", "idempotency_key_in_use", "message", "still running")));
     }
 
     private static Map<String, Object> charge(String id) {
@@ -269,6 +275,38 @@ class E2ETest {
         client().charges().create(CreateChargeParams.builder().amount(1).currency(Currency.TRY).build(),
                 RequestOptions.builder().idempotencyKey("order-42").build());
         assertEquals("order-42", seen().get(0).get("headers").get("idempotency-key").asText());
+    }
+
+    @Test
+    void retriesAKeyThatIsStillInUseWithTheSameKey() throws Exception {
+        queue(keyInUse(), ok(charge("ch_1")));
+        client().charges().create(CreateChargeParams.builder().amount(1).currency(Currency.EUR).build());
+        List<JsonNode> requests = seen();
+        assertEquals(2, requests.size());
+        assertEquals(requests.get(0).get("headers").get("idempotency-key"), requests.get(1).get("headers").get("idempotency-key"));
+    }
+
+    @Test
+    void reportsAKeyThatStaysInUseAsAnUnknownOutcome() throws Exception {
+        queue(keyInUse(), keyInUse(), keyInUse());
+        OutcomeUnknownException error = assertThrows(OutcomeUnknownException.class,
+                () -> client().charges().create(CreateChargeParams.builder().amount(1).currency(Currency.EUR).build()));
+        List<JsonNode> requests = seen();
+        assertEquals(3, requests.size());
+        assertEquals(requests.get(0).get("headers").get("idempotency-key").asText(), error.idempotencyKey());
+        assertEquals(409, ((ApiException) error.getCause()).status());
+        assertEquals(ErrorKind.OUTCOME_UNKNOWN, ErrorKind.of(error));
+        assertFalse(ErrorKind.isRetryable(error));
+    }
+
+    @Test
+    void usesTheTimeoutOfTheEndpointUnlessTheClientSetsOne() throws Exception {
+        Map<String, Object> slow = new java.util.HashMap<>(ok(charge("ch_1")));
+        slow.put("delay", 1.5);
+        queue(slow, slow);
+        assertThrows(TimeoutException.class, () -> client().charges().capture("ch_1"));
+        AcmeClient patient = AcmeClient.builder().apiKey("sk_test_123").baseUrl(MOCK).timeout(Duration.ofSeconds(10)).build();
+        assertEquals("ch_1", patient.charges().capture("ch_1").id());
     }
 
     @Test

@@ -138,6 +138,7 @@ const RESERVED_TYPES: &[&str] = &[
     "Metadata",
     "KeyKind",
     "ConnectionError",
+    "OutcomeUnknownError",
     "TimeoutError",
     "ValidationError",
     "WebhookSignatureError",
@@ -953,6 +954,9 @@ impl<'a> Generator<'a> {
         }
         if !method.retry {
             fields.push("noRetry: true".into());
+        }
+        if let Some(timeout_ms) = method.timeout_ms {
+            fields.push(format!("timeoutMS: {timeout_ms}"));
         }
         out.push_str(&format!("\treturn &request{{{}}}, nil\n}}\n", fields.join(", ")));
 
