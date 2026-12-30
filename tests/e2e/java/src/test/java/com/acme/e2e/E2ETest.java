@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.acme.AcmeClient;
@@ -21,6 +22,7 @@ import com.acme.Page;
 import com.acme.RateLimitException;
 import com.acme.RequestOptions;
 import com.acme.ResponseInfo;
+import com.acme.TimeoutException;
 import com.acme.ValidationException;
 import com.acme.Webhook;
 import com.acme.WebhookSignatureException;
@@ -301,6 +303,20 @@ class E2ETest {
         ConnectionException error = assertThrows(ConnectionException.class, () -> client.charges().retrieve("ch_1"));
         assertEquals(ErrorKind.NETWORK, ErrorKind.of(error));
         assertTrue(ErrorKind.isRetryable(error));
+    }
+
+    @Test
+    void timesOutWhenTheBodyStalls() throws Exception {
+        Map<String, Object> stall = Map.of("stall", true);
+        AcmeClient client = AcmeClient.builder().apiKey("sk_test_123").baseUrl(MOCK).retryDelay(Duration.ofMillis(1))
+                .timeout(Duration.ofMillis(300)).maxRetries(1).build();
+        queue(stall, ok(charge("ch_1")));
+        assertEquals("ch_1", assertTimeoutPreemptively(Duration.ofSeconds(5), () -> client.charges().retrieve("ch_1")).id());
+        queue(stall, stall);
+        TimeoutException error = assertThrows(TimeoutException.class,
+                () -> assertTimeoutPreemptively(Duration.ofSeconds(5), () -> client.charges().retrieve("ch_1")));
+        assertEquals(ErrorKind.TIMEOUT, ErrorKind.of(error));
+        assertEquals(4, seen().size());
     }
 
     @Test

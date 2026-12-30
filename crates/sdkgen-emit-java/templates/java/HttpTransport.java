@@ -28,7 +28,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 
 /** Sends requests: headers, retries with backoff, idempotency keys and error decoding. */
 final class HttpTransport {
@@ -171,7 +174,7 @@ final class HttpTransport {
         for (int attempt = 0;; attempt++) {
             HttpResponse<String> response;
             try {
-                response = client.send(http, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                response = exchange(http, attemptTimeout);
             } catch (HttpTimeoutException error) {
                 if (attempt >= retries) {
                     throw new TimeoutException("Request timed out after " + attemptTimeout, error);
@@ -201,6 +204,29 @@ final class HttpTransport {
                 return info;
             }
             sleep(wait);
+        }
+    }
+
+    /**
+     * One attempt, headers and body within {@code attemptTimeout}. The timeout of an {@link HttpRequest} ends at the headers
+     * on older JDKs, so a body that stalls would block the caller for good.
+     */
+    private HttpResponse<String> exchange(HttpRequest http, Duration attemptTimeout) throws IOException, InterruptedException {
+        CompletableFuture<HttpResponse<String>> pending =
+                client.sendAsync(http, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        try {
+            return pending.get(attemptTimeout.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (java.util.concurrent.TimeoutException error) {
+            pending.cancel(true);
+            throw new HttpTimeoutException("no complete answer within " + attemptTimeout);
+        } catch (InterruptedException error) {
+            pending.cancel(true);
+            throw error;
+        } catch (ExecutionException error) {
+            if (error.getCause() instanceof IOException cause) {
+                throw cause;
+            }
+            throw new IOException(error.getCause());
         }
     }
 
